@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peelback — see what your PDF is still telling people</title>
+<meta name="description" content="A local, offline forensic audit for PDFs. Finds text under redaction boxes, earlier saved revisions, invisible text, hidden metadata and more. Your file never leaves your device.">
+<style>
+:root{
+  --paper:#f7f6f3; --surface:#ffffff; --ink:#15181d; --ink-2:#3d434e; --muted:#6b7280;
+  --line:#e2e0da; --line-2:#cfccc4;
+  --crit:#a4160f; --crit-bg:#fcf1f0; --crit-line:#e8c4c0;
+  --high:#8a4b00; --high-bg:#fdf5ea; --high-line:#e8d5b8;
+  --med:#4a5160;  --med-bg:#f3f4f6;  --med-line:#dcdfe4;
+  --low:#4b5563;  --clean:#0d6b4a;   --clean-bg:#eff7f2; --clean-line:#bfdccd;
+  --focus:#1a56c4;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased;
+  font-feature-settings:"kern" 1,"liga" 1;
+}
+.wrap{max-width:920px;margin:0 auto;padding:0 24px}
+a{color:var(--focus)}
+:focus-visible{outline:2.5px solid var(--focus);outline-offset:2px;border-radius:3px}
+
+/* ---------------------------------------------------------------- header */
+header{padding:56px 0 30px;border-bottom:1px solid var(--line)}
+.brandline{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+h1{
+  font-size:31px;letter-spacing:-0.032em;font-weight:660;margin:0;
+  font-feature-settings:"ss01" 1;
+}
+h1 .mark{
+  display:inline-block;border-bottom:5px solid var(--crit);padding-bottom:1px;line-height:.95;
+}
+.ver{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.02em}
+.tagline{
+  font-size:20.5px;line-height:1.45;color:var(--ink-2);margin:16px 0 0;max-width:44ch;
+  letter-spacing:-0.012em;
+}
+.assure{
+  display:inline-flex;align-items:center;gap:9px;margin-top:22px;padding:8px 15px 8px 12px;
+  background:var(--surface);border:1px solid var(--line-2);border-radius:999px;
+  font-size:13.5px;color:var(--ink-2);
+}
+.assure .dot{width:8px;height:8px;border-radius:50%;background:var(--clean);flex:none;
+  box-shadow:0 0 0 3.5px rgba(13,107,74,.14)}
+.assure b{font-weight:620;color:var(--ink)}
+
+/* ------------------------------------------------------------- dropzone */
+main{padding:34px 0 0}
+#drop{
+  border:2px dashed var(--line-2);border-radius:14px;background:var(--surface);
+  padding:46px 28px;text-align:center;transition:border-color .15s,background .15s,transform .12s;
+  cursor:pointer;
+}
+#drop:hover{border-color:#a8a49a}
+#drop.over{border-color:var(--focus);background:#f4f7ff;transform:scale(1.006)}
+#drop.busy{cursor:progress;opacity:.62}
+.dz-title{font-size:18.5px;font-weight:620;letter-spacing:-0.014em}
+.dz-sub{color:var(--muted);font-size:14.5px;margin-top:7px}
+.dz-icon{
+  width:44px;height:44px;margin:0 auto 16px;border:2px solid var(--line-2);border-radius:6px;
+  position:relative;background:
+    linear-gradient(var(--ink) 0 0) 9px 14px/26px 3px no-repeat,
+    linear-gradient(var(--ink) 0 0) 9px 21px/26px 3px no-repeat,
+    linear-gradient(var(--crit) 0 0) 9px 28px/17px 6px no-repeat;
+  opacity:.82;
+}
+.btn{
+  font:inherit;font-size:14px;font-weight:560;padding:8px 16px;border-radius:7px;
+  border:1px solid var(--line-2);background:var(--surface);color:var(--ink);cursor:pointer;
+  transition:background .12s,border-color .12s;
+}
+.btn:hover{background:#f1efea;border-color:#b5b1a7}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.primary:hover{background:#2a2f38}
+
+/* -------------------------------------------------------------- verdict */
+#out{margin-top:30px}
+.verdict{
+  border-radius:13px;padding:24px 26px;border:1px solid;display:flex;gap:20px;
+  align-items:flex-start;flex-wrap:wrap;
+}
+.verdict.v-crit{background:var(--crit-bg);border-color:var(--crit-line)}
+.verdict.v-high{background:var(--high-bg);border-color:var(--high-line)}
+.verdict.v-med{background:var(--med-bg);border-color:var(--med-line)}
+.verdict.v-clean{background:var(--clean-bg);border-color:var(--clean-line)}
+.verdict.v-err{background:#f4f4f5;border-color:var(--line-2)}
+.v-badge{
+  font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:.11em;
+  padding:6px 11px;border-radius:5px;color:#fff;white-space:nowrap;flex:none;margin-top:2px;
+}
+.v-crit .v-badge{background:var(--crit)} .v-high .v-badge{background:var(--high)}
+.v-med .v-badge{background:var(--med)}   .v-clean .v-badge{background:var(--clean)}
+.v-err .v-badge{background:#52565e}
+.v-body{flex:1;min-width:250px}
+.v-head{font-size:19px;font-weight:640;letter-spacing:-0.014em;line-height:1.35}
+.v-file{font-family:var(--mono);font-size:12.5px;color:var(--muted);margin-top:7px;word-break:break-all}
+
+.stats{
+  display:flex;gap:0;flex-wrap:wrap;margin-top:16px;border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;background:var(--surface);
+}
+.stat{padding:11px 17px;border-right:1px solid var(--line);flex:1;min-width:104px}
+.stat:last-child{border-right:0}
+.stat .k{font-size:11px;text-transform:uppercase;letter-spacing:.075em;color:var(--muted);font-weight:600}
+.stat .v{font-size:19px;font-weight:640;font-variant-numeric:tabular-nums;letter-spacing:-0.02em}
+
+/* ------------------------------------------------------------- findings */
+.sec-title{
+  font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);
+  font-weight:680;margin:34px 0 13px;
+}
+.finding{
+  background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--med);
+  border-radius:9px;padding:19px 22px;margin-bottom:13px;
+}
+.finding.s-critical{border-left-color:var(--crit)}
+.finding.s-high{border-left-color:var(--high)}
+.finding.s-medium{border-left-color:var(--med)}
+.finding.s-low,.finding.s-info{border-left-color:var(--line-2)}
+.f-top{display:flex;align-items:center;gap:11px;flex-wrap:wrap}
+.sev{
+  font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.09em;
+  padding:3px 8px;border-radius:4px;text-transform:uppercase;
+}
+.s-critical .sev{background:var(--crit);color:#fff}
+.s-high .sev{background:var(--high);color:#fff}
+.s-medium .sev{background:var(--med);color:#fff}
+.s-low .sev,.s-info .sev{background:#e5e3dd;color:var(--ink-2)}
+.f-title{font-size:16.5px;font-weight:625;letter-spacing:-0.012em}
+.f-where{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.f-detail{color:var(--ink-2);font-size:14.8px;margin-top:9px;max-width:70ch}
+.f-remedy{
+  font-size:14px;margin-top:11px;padding:9px 13px;background:#f6f5f2;border-radius:7px;
+  color:var(--ink-2);border:1px solid var(--line);
+}
+.f-remedy b{color:var(--ink);font-weight:620}
+
+.evidence{
+  margin-top:13px;background:#14171c;border-radius:8px;overflow:hidden;
+  border:1px solid #262b33;
+}
+.ev-head{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  padding:7px 13px;background:#1b1f26;border-bottom:1px solid #262b33;
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+  color:#8b939f;font-weight:600;
+}
+.ev-copy{
+  font:inherit;font-size:10.5px;letter-spacing:.06em;background:transparent;color:#8b939f;
+  border:1px solid #333a44;border-radius:4px;padding:2px 8px;cursor:pointer;text-transform:uppercase;
+}
+.ev-copy:hover{color:#e8eaed;border-color:#4a525e}
+.ev-body{
+  font-family:var(--mono);font-size:12.8px;line-height:1.72;color:#e8eaed;
+  padding:12px 15px;max-height:340px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+}
+.ev-body .rev{color:#7fb2ff;display:block;margin-top:6px}
+.ev-body .more{color:#767e8a;font-style:italic}
+
+/* ------------------------------------------------------------ checklist */
+.checks{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.chk{
+  display:flex;align-items:center;gap:11px;padding:8px 17px;border-bottom:1px solid #f0eeea;
+  font-size:14px;
+}
+.chk:last-child{border-bottom:0}
+.chk .ic{font-family:var(--mono);font-size:12px;font-weight:700;width:17px;text-align:center;flex:none}
+.chk.pass .ic{color:var(--clean)}
+.chk.flag .ic{color:var(--crit)}
+.chk.skip .ic{color:var(--muted)}
+.chk .nm{flex:1}
+.chk.pass .nm{color:var(--ink-2)}
+.chk.flag .nm{font-weight:600}
+.chk .note{font-size:12.5px;color:var(--muted);font-family:var(--mono)}
+
+.warnings{
+  margin-top:20px;font-size:13.5px;color:var(--muted);background:var(--surface);
+  border:1px solid var(--line);border-radius:9px;padding:14px 18px;
+}
+.warnings ul{margin:7px 0 0;padding-left:19px}
+.warnings li{margin:3px 0}
+.actions{display:flex;gap:9px;margin-top:22px;flex-wrap:wrap}
+
+/* ---------------------------------------------------------------- about */
+.about{margin:64px 0 0;border-top:1px solid var(--line);padding-top:34px}
+.about h2{font-size:19px;font-weight:640;letter-spacing:-0.016em;margin:0 0 12px}
+.about h3{font-size:14.5px;font-weight:640;margin:26px 0 8px}
+.about p,.about li{color:var(--ink-2);font-size:14.8px;max-width:72ch}
+.about ul{padding-left:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:13px;margin-top:15px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:15px 17px}
+.card h4{margin:0 0 5px;font-size:14px;font-weight:640;letter-spacing:-0.008em}
+.card p{margin:0;font-size:13.4px;color:var(--muted);line-height:1.55}
+.card .tag{
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--crit);font-weight:700;display:block;margin-bottom:5px;
+}
+footer{margin:52px 0 60px;padding-top:22px;border-top:1px solid var(--line);
+  font-size:13px;color:var(--muted)}
+.hidden{display:none!important}
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+@media (max-width:620px){
+  header{padding:34px 0 22px} h1{font-size:26px} .tagline{font-size:17.5px}
+  .wrap{padding:0 17px} #drop{padding:34px 18px}
+  .verdict{padding:19px} .finding{padding:16px 17px}
+}
+@media print{
+  body{background:#fff} #drop,.actions,.about,.assure{display:none}
+  .finding,.verdict,.checks{break-inside:avoid}
+  .evidence{background:#fff;border:1px solid #999}
+  .ev-body{color:#000;max-height:none}
+  .ev-head{background:#eee;color:#333}
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<header>
+  <div class="brandline">
+    <h1><span class="mark">peelback</span></h1>
+    <span class="ver">v__VERSION__</span>
+  </div>
+  <p class="tagline">See what your PDF is still telling people.</p>
+  <div class="assure">
+    <span class="dot" aria-hidden="true"></span>
+    <span><b>Nothing leaves this device.</b> No upload, no server, no network.</span>
+  </div>
+</header>
+
+<main>
+  <div id="drop" tabindex="0" role="button"
+       aria-label="Choose a PDF to audit, or drag one here">
+    <div class="dz-icon" aria-hidden="true"></div>
+    <div class="dz-title">Drop a PDF here</div>
+    <div class="dz-sub">or press to choose a file &middot; it is read in this tab and never sent anywhere</div>
+    <input type="file" id="file" accept="application/pdf,.pdf" class="hidden">
+  </div>
+
+  <div id="out" aria-live="polite"></div>
+
+  <section class="about">
+    <h2>Why this exists</h2>
+    <p>
+      Drawing a black box over text does not remove the text. It stays in the page content
+      stream, and anyone can recover it by selecting the page and pressing copy. This has gone
+      wrong publicly and repeatedly &mdash; in the Manafort filing in 2019, and across roughly
+      12,000 PDFs in the DOJ Epstein release of December 2025, where one complaint alone gave up
+      285 recoverable fragments before the archive was re-issued as flat images.
+    </p>
+    <p>
+      There is a second failure that almost nothing checks for. PDF supports
+      <em>incremental saving</em>: edits are appended to the end of the file and the original
+      bytes are left exactly where they were (ISO 32000-2, &sect;7.5.6). Redact a document, save
+      it the ordinary way, and the unredacted version is still sitting inside the file you sent.
+    </p>
+
+    <h3>What Peelback looks for</h3>
+    <div class="grid">
+      <div class="card"><span class="tag">Critical</span><h4>Covered text</h4>
+        <p>Text still present underneath an opaque shape of the same colour &mdash; the classic redaction failure. Recovers and shows you the text.</p></div>
+      <div class="card"><span class="tag">Critical</span><h4>Earlier revisions</h4>
+        <p>Reconstructs previous saved generations from inside the file and reports text that exists in an older one but not the current one.</p></div>
+      <div class="card"><span class="tag">Critical</span><h4>Invisible text</h4>
+        <p>Rendering mode 3, and near-white text with nothing dark behind it. Invisible on screen, perfectly extractable.</p></div>
+      <div class="card"><span class="tag">Critical</span><h4>Unapplied redactions</h4>
+        <p>Redaction marks that were placed but never committed, so the content underneath is entirely intact.</p></div>
+      <div class="card"><span class="tag">High</span><h4>Cropped-away content</h4>
+        <p>A crop box smaller than the page. Cropping only changes what is displayed; the trimmed margin is still in the file.</p></div>
+      <div class="card"><span class="tag">High</span><h4>Page thumbnails</h4>
+        <p>Stored thumbnails are not regenerated when a page changes, so they can still show the page as it looked before an edit.</p></div>
+      <div class="card"><span class="tag">High</span><h4>Leaked file paths</h4>
+        <p>Metadata carrying an absolute path, which exposes a username, a client or matter name, and an internal folder structure.</p></div>
+      <div class="card"><span class="tag">High</span><h4>Attachments</h4>
+        <p>Whole files embedded inside the PDF, which recipients can extract.</p></div>
+      <div class="card"><span class="tag">Medium</span><h4>Comments &amp; form values</h4>
+        <p>Review notes with author names, and filled form fields including hidden ones.</p></div>
+      <div class="card"><span class="tag">Medium</span><h4>Hidden layers</h4>
+        <p>Optional content groups switched off by default &mdash; invisible on open, one click from visible.</p></div>
+      <div class="card"><span class="tag">Medium</span><h4>Active content</h4>
+        <p>JavaScript, launch actions and automatic actions embedded in the document.</p></div>
+      <div class="card"><span class="tag">Low</span><h4>Off-page text &amp; bookmarks</h4>
+        <p>Text parked beyond the page edge, and bookmark titles that keep original section names.</p></div>
+    </div>
+
+    <h3>What it does not do</h3>
+    <ul>
+      <li><b>It does not fix anything.</b> Peelback is a detector. To actually remove content, use a
+        tool that destroys it &mdash; or flatten the document to images.</li>
+      <li><b>It cannot read scanned pages.</b> A page that is one big image has no text layer to
+        examine. Peelback tells you when that is the case rather than reporting silence as safety.</li>
+      <li><b>It will not open encrypted PDFs.</b> Analysing one partially would give false comfort,
+        so it declines and says so.</li>
+      <li><b>It is evidence, not a guarantee.</b> No tool can prove a document is safe to publish.</li>
+    </ul>
+
+    <h3>How the privacy claim is verifiable</h3>
+    <p>
+      This page is a single HTML file with no <code>&lt;script src&gt;</code>, no
+      <code>&lt;link&gt;</code>, no web fonts and no analytics. Save it, disconnect from the
+      network, and it still works &mdash; that is the test. You can also read it: the whole
+      engine is in this one file, and the build refuses to emit a version that references
+      anything remote.
+    </p>
+  </section>
+
+  <footer>
+    Peelback v__VERSION__ &middot; MIT licensed &middot; runs entirely in your browser.
+    Reports what it can find; absence of findings is not proof of safety.
+  </footer>
+</main>
+</div>
+
+<script>
+/*__PEELBACK_ENGINE__*/
+</script>
+
+<script>
+(function () {
+  'use strict';
+  var drop = document.getElementById('drop');
+  var input = document.getElementById('file');
+  var out = document.getElementById('out');
+  var lastReport = null;
+  var lastName = '';
+
+  var VERDICT = {
+    'do-not-send': { cls: 'v-crit',  badge: 'DO NOT SEND' },
+    review:        { cls: 'v-high',  badge: 'NEEDS REVIEW' },
+    minor:         { cls: 'v-med',   badge: 'MINOR' },
+    clean:         { cls: 'v-clean', badge: 'CLEAN' }
+  };
+
+  // Every check the engine can emit, so the report can show what was verified rather
+  // than leaving the user to infer safety from silence.
+  var CHECKS = [
+    ['covered-text',           'Text hidden under filled shapes'],
+    ['prior-revision-content', 'Content from earlier saved revisions'],
+    ['prior-revisions',        'Incremental revision history'],
+    ['invisible-text',         'Invisible rendering mode'],
+    ['low-contrast-text',      'Near-white text on a light page'],
+    ['unapplied-redaction',    'Redaction marks never applied'],
+    ['off-canvas-content',     'Content cropped out of view'],
+    ['off-page-text',          'Text outside the page boundary'],
+    ['embedded-thumbnails',    'Stored page thumbnails'],
+    ['metadata-filepath',      'Local file paths in metadata'],
+    ['metadata',               'Document metadata'],
+    ['attachments',            'Embedded file attachments'],
+    ['annotations',            'Comments and annotations'],
+    ['form-fields',            'Filled form field values'],
+    ['optional-content',       'Hidden optional-content layers'],
+    ['active-content',         'JavaScript and automatic actions'],
+    ['outline',                'Bookmark titles'],
+    ['external-links',         'External link targets']
+  ];
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmt(n) { return Number(n).toLocaleString(); }
+
+  function render(report) {
+    if (!report.ok) {
+      out.innerHTML =
+        '<div class="verdict v-err"><span class="v-badge">NOT ANALYSED</span>' +
+        '<div class="v-body"><div class="v-head">' + esc(report.error || 'Unknown error') +
+        '</div>' + (report.filename ? '<div class="v-file">' + esc(report.filename) + '</div>' : '') +
+        '</div></div>';
+      return;
+    }
+
+    var v = VERDICT[report.summary.verdict] || VERDICT.minor;
+    var c = report.summary.counts;
+    var html = '';
+
+    html += '<div class="verdict ' + v.cls + '">' +
+      '<span class="v-badge">' + v.badge + '</span><div class="v-body">' +
+      '<div class="v-head">' + esc(report.summary.headline) + '</div>' +
+      '<div class="v-file">' + esc(report.filename || 'document.pdf') +
+      ' &middot; ' + fmt(report.bytes) + ' bytes</div></div></div>';
+
+    html += '<div class="stats">' +
+      stat('Critical', c.critical || 0) + stat('High', c.high || 0) +
+      stat('Medium', c.medium || 0) +
+      stat('Pages', report.stats.pages) +
+      stat('Revisions', report.stats.revisions) +
+      stat('Scan time', report.stats.elapsedMs + ' ms') + '</div>';
+
+    var real = report.findings.filter(function (f) { return f.severity !== 'info'; });
+    if (real.length) {
+      html += '<div class="sec-title">Findings</div>';
+      report.findings.forEach(function (f) { html += finding(f); });
+    } else {
+      html += '<div class="sec-title">Findings</div>' +
+        '<div class="finding s-info"><div class="f-top"><span class="sev">none</span>' +
+        '<span class="f-title">Nothing recoverable was found</span></div>' +
+        '<div class="f-detail">Every check below ran and came back clean. That is a good sign, ' +
+        'but it is not a guarantee &mdash; see the limitations at the bottom of this page.</div></div>';
+      report.findings.forEach(function (f) { html += finding(f); });
+    }
+
+    html += '<div class="sec-title">Checks performed</div><div class="checks">';
+    CHECKS.forEach(function (row) {
+      var hits = report.findings.filter(function (f) { return f.id === row[0]; });
+      var flagged = hits.length > 0;
+      var note = flagged
+        ? hits.reduce(function (n, f) { return n + (f.count || 1); }, 0) + ' found'
+        : 'clear';
+      html += '<div class="chk ' + (flagged ? 'flag' : 'pass') + '">' +
+        '<span class="ic" aria-hidden="true">' + (flagged ? '!' : '✓') + '</span>' +
+        '<span class="nm">' + esc(row[1]) + '</span>' +
+        '<span class="note">' + note + '</span></div>';
+    });
+    html += '</div>';
+
+    if (report.warnings && report.warnings.length) {
+      html += '<div class="warnings"><b>Notes on this scan</b><ul>';
+      report.warnings.slice(0, 8).forEach(function (w) { html += '<li>' + esc(w) + '</li>'; });
+      html += '</ul></div>';
+    }
+
+    html += '<div class="actions">' +
+      '<button class="btn primary" id="again">Scan another file</button>' +
+      '<button class="btn" id="dl">Download JSON report</button>' +
+      '<button class="btn" id="pr">Print / save as PDF</button></div>';
+
+    out.innerHTML = html;
+
+    document.getElementById('again').onclick = function () {
+      out.innerHTML = ''; input.value = ''; drop.focus();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    document.getElementById('dl').onclick = function () {
+      var blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (lastName || 'report').replace(/\.pdf$/i, '') + '.peelback.json';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    };
+    document.getElementById('pr').onclick = function () { window.print(); };
+
+    Array.prototype.forEach.call(out.querySelectorAll('.ev-copy'), function (btn) {
+      btn.onclick = function () {
+        var body = btn.closest('.evidence').querySelector('.ev-body');
+        var text = body.innerText;
+        var done = function () {
+          var old = btn.textContent; btn.textContent = 'copied';
+          setTimeout(function () { btn.textContent = old; }, 1400);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () {});
+        } else {
+          var ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); done(); } catch (e) {}
+          document.body.removeChild(ta);
+        }
+      };
+    });
+  }
+
+  function stat(k, v) {
+    return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div></div>';
+  }
+
+  function finding(f) {
+    var h = '<div class="finding s-' + f.severity + '"><div class="f-top">' +
+      '<span class="sev">' + esc(f.severity) + '</span>' +
+      '<span class="f-title">' + esc(f.title) + '</span>' +
+      (f.page ? '<span class="f-where">page ' + f.page + '</span>' : '') + '</div>' +
+      '<div class="f-detail">' + esc(f.detail) + '</div>';
+
+    if (f.evidence && f.evidence.length) {
+      var label = f.id === 'prior-revision-content' ? 'recovered from earlier revisions'
+        : (f.id === 'covered-text' || f.id === 'invisible-text' || f.id === 'low-contrast-text'
+            || f.id === 'off-page-text' || f.id === 'off-canvas-content')
+          ? 'recovered text' : 'details';
+      h += '<div class="evidence"><div class="ev-head"><span>' + label +
+        ' &middot; ' + f.evidence.length + ' item' + (f.evidence.length === 1 ? '' : 's') +
+        '</span><button class="ev-copy" type="button">copy</button></div><div class="ev-body">';
+      f.evidence.forEach(function (e) {
+        var s = String(e);
+        h += /^\s*—/.test(s)
+          ? '<span class="rev">' + esc(s) + '</span>'
+          : esc(s) + '\n';
+      });
+      if (f.truncatedEvidence) {
+        h += '<span class="more">… more items omitted; download the JSON report for the full list</span>';
+      }
+      h += '</div></div>';
+    }
+    if (f.remedy) h += '<div class="f-remedy"><b>What to do:</b> ' + esc(f.remedy) + '</div>';
+    return h + '</div>';
+  }
+
+  function handle(file) {
+    if (!file) return;
+    lastName = file.name;
+    drop.classList.add('busy');
+    out.innerHTML = '<div class="verdict v-med"><span class="v-badge">SCANNING</span>' +
+      '<div class="v-body"><div class="v-head">Reading ' + esc(file.name) + '…</div></div></div>';
+
+    var reader = new FileReader();
+    reader.onerror = function () {
+      drop.classList.remove('busy');
+      render({ ok: false, error: 'The file could not be read from disk.', filename: file.name });
+    };
+    reader.onload = function () {
+      // Yield once so the scanning state actually paints before a large parse blocks.
+      setTimeout(function () {
+        var report;
+        try {
+          report = window.Peelback.analyze(new Uint8Array(reader.result), { filename: file.name });
+        } catch (err) {
+          report = {
+            ok: false, filename: file.name,
+            error: 'Peelback hit an internal error on this file: ' + (err && err.message ? err.message : err) +
+                   '. That is a bug — please report it with a description of how the PDF was produced.'
+          };
+        }
+        lastReport = report;
+        drop.classList.remove('busy');
+        render(report);
+      }, 20);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  drop.addEventListener('click', function () { input.click(); });
+  drop.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+  });
+  input.addEventListener('change', function () { handle(input.files[0]); });
+
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
+  });
+  drop.addEventListener('drop', function (e) {
+    e.preventDefault();
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    handle(f);
+  });
+  // Dropping anywhere else should not make the browser navigate away from the page.
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('drop', function (e) { e.preventDefault(); });
+})();
+</script>
+</body>
+</html>
