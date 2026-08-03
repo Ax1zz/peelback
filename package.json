@@ -3,21 +3,50 @@
   "version": "1.0.0",
   "description": "Local, offline forensic audit for PDFs. Finds text under redaction boxes, earlier saved revisions, invisible text, hidden metadata and more. Nothing is uploaded.",
   "keywords": [
-    "pdf", "redaction", "redaction-check", "forensics", "privacy", "metadata",
-    "legal", "foia", "disclosure", "sanitize", "offline", "zero-dependency"
+    "pdf",
+    "redaction",
+    "redaction-check",
+    "forensics",
+    "privacy",
+    "metadata",
+    "legal",
+    "foia",
+    "disclosure",
+    "sanitize",
+    "offline",
+    "zero-dependency"
   ],
   "license": "MIT",
-  "bin": { "peelback": "cli.js" },
+  "bin": {
+    "peelback": "cli.js"
+  },
   "main": "src/analyze.js",
-  "files": ["src", "cli.js", "build.js", "ui", "SPEC.md", "README.md", "LICENSE"],
-  "engines": { "node": ">=18" },
+  "files": [
+    "src",
+    "cli.js",
+    "build.js",
+    "ui",
+    "SPEC.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
-    "test": "node --test 'test/*.test.js'",
+    "test": "node tools/mkfixtures.js > /dev/null && node --test 'test/*.test.js'",
     "fixtures": "node tools/mkfixtures.js",
     "build": "node build.js",
-    "prepare-all": "npm run fixtures && npm test && npm run build"
+    "test:only": "node --test 'test/*.test.js'"
   },
   "dependencies": {},
   "devDependencies": {},
-  "repository": { "type": "git", "url": "git+https://github.com/PLACEHOLDER/peelback.git" }
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ax1zz/peelback.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Ax1zz/peelback/issues"
+  },
+  "homepage": "https://github.com/Ax1zz/peelback#readme"
 }
