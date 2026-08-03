@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peelback — see what your PDF is still telling people</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f6f5f2; --surface:#fff; --ink:#14171c; --ink2:#3c424d; --muted:#6c7280;
+  --line:#e3e1db; --line2:#cdcac2; --crit:#a4160f; --crit-bg:#fbf0ef;
+  --clean:#0d6b4a; --accent:#1a56c4;
+  --sans:'IBM Plex Sans',system-ui,-apple-system,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+  --serif:'IBM Plex Serif',Georgia,serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:16.5px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1000px;margin:0 auto;padding:0 26px}
+a{color:var(--accent)}
+img{max-width:100%;display:block}
+
+/* hero */
+.hero{padding:80px 0 46px;border-bottom:1px solid var(--line)}
+.eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;
+  color:var(--crit);font-weight:600;margin-bottom:20px}
+h1{font-size:clamp(44px,7.5vw,80px);line-height:.98;letter-spacing:-.042em;font-weight:700;margin:0}
+h1 .u{border-bottom:9px solid var(--crit);padding-bottom:2px;display:inline-block;line-height:.88}
+.lede{font-size:clamp(20px,2.5vw,27px);line-height:1.42;color:var(--ink2);max-width:23ch;
+  margin:26px 0 0;letter-spacing:-.018em;font-weight:400}
+.cta{display:flex;gap:12px;margin-top:34px;flex-wrap:wrap;align-items:center}
+.btn{display:inline-block;font-size:15px;font-weight:600;padding:13px 24px;border-radius:8px;
+  text-decoration:none;border:1px solid var(--ink);transition:.14s}
+.btn.p{background:var(--ink);color:#fff}
+.btn.p:hover{background:#31373f}
+.btn.s{background:transparent;color:var(--ink);border-color:var(--line2)}
+.btn.s:hover{background:#eeece7;border-color:#b3afa6}
+.facts{display:flex;gap:26px;flex-wrap:wrap;margin-top:30px;font-family:var(--mono);
+  font-size:12.5px;color:var(--muted)}
+.facts b{color:var(--ink);font-weight:600}
+
+/* alarm */
+.alarm{background:var(--ink);color:#e9ebee;padding:64px 0;margin-top:0}
+.alarm h2{font-family:var(--serif);font-size:clamp(27px,3.6vw,40px);line-height:1.22;
+  letter-spacing:-.022em;margin:0 0 22px;max-width:20ch;color:#fff;font-weight:600}
+.alarm p{color:#b4bac3;max-width:64ch;font-size:16.5px}
+.alarm strong{color:#fff;font-weight:600}
+.quote{border-left:3px solid var(--crit);padding:4px 0 4px 20px;margin:30px 0;max-width:62ch}
+.quote p{color:#d6dae0;font-family:var(--serif);font-style:italic;font-size:19px;line-height:1.5;margin:0}
+.cites{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px;margin-top:34px}
+.cite{background:#1c2027;border:1px solid #2a303a;border-radius:10px;padding:17px 19px}
+.cite .d{font-family:var(--mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+  color:#8791a0;margin-bottom:7px;font-weight:500}
+.cite .t{font-size:14.6px;color:#dde1e6;line-height:1.5}
+.cite a{color:#88b0ff;text-decoration:none;border-bottom:1px solid #3a4a68}
+
+/* sections */
+section{padding:62px 0}
+h2.s{font-size:clamp(25px,3.2vw,34px);letter-spacing:-.026em;margin:0 0 14px;font-weight:650}
+.sub{color:var(--muted);max-width:62ch;margin:0 0 32px;font-size:16.5px}
+.shot{border:1px solid var(--line2);border-radius:12px;overflow:hidden;
+  box-shadow:0 2px 4px rgba(20,23,28,.05),0 14px 40px rgba(20,23,28,.09)}
+.cap{font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:13px;text-align:center}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(236px,1fr));gap:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:19px 20px}
+.card .lv{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;
+  font-weight:600;margin-bottom:8px;display:block}
+.lv.c{color:var(--crit)} .lv.h{color:#8a4b00} .lv.m{color:#4a5160}
+.card h3{margin:0 0 6px;font-size:15.5px;font-weight:650;letter-spacing:-.012em}
+.card p{margin:0;font-size:13.8px;color:var(--muted);line-height:1.55}
+.card.new{border-color:var(--crit);background:var(--crit-bg)}
+.card.new h3::after{content:'only here';font-family:var(--mono);font-size:9px;letter-spacing:.09em;
+  text-transform:uppercase;background:var(--crit);color:#fff;padding:2px 6px;border-radius:3px;
+  margin-left:8px;vertical-align:2px;font-weight:600}
+
+table{width:100%;border-collapse:collapse;font-size:14.3px;background:var(--surface);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{padding:11px 13px;text-align:center;border-bottom:1px solid #f0eeea}
+th{background:#efedE8;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;
+  font-weight:650;color:var(--ink2)}
+td:first-child,th:first-child{text-align:left;font-weight:500}
+tr:last-child td{border-bottom:0}
+.pb{background:#fbf0ef;font-weight:700;color:var(--crit)}
+th.pb{background:var(--crit);color:#fff}
+.wrapx{overflow-x:auto}
+
+pre{background:#14171c;color:#e8eaed;padding:19px 22px;border-radius:10px;overflow-x:auto;
+  font-family:var(--mono);font-size:13.6px;line-height:1.72;margin:0}
+pre .c{color:#7d8592}
+pre .g{color:#7ddba0}
+
+.trust{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:30px 32px}
+.trust ul{margin:0;padding-left:20px}
+.trust li{margin:11px 0;color:var(--ink2);max-width:66ch}
+.trust b{color:var(--ink);font-weight:620}
+
+.limits{border-left:3px solid var(--line2);padding-left:22px}
+.limits li{margin:9px 0;color:var(--ink2);max-width:64ch}
+
+footer{border-top:1px solid var(--line);padding:38px 0 64px;color:var(--muted);font-size:14px}
+@media(max-width:600px){
+  .hero{padding:48px 0 32px} section{padding:44px 0} .alarm{padding:44px 0}
+  .trust{padding:22px}
+}
+</style>
+</head>
+<body>
+
+<div class="hero"><div class="wrap">
+  <div class="eyebrow">Local PDF disclosure audit</div>
+  <h1><span class="u">peelback</span></h1>
+  <p class="lede">See what your PDF is still telling people.</p>
+  <div class="cta">
+    <a class="btn p" href="https://github.com/Ax1zz/peelback" target="_blank" rel="noopener noreferrer">View on GitHub →</a>
+    <a class="btn s" href="https://github.com/Ax1zz/peelback/raw/main/dist/peelback.html" target="_blank" rel="noopener noreferrer">Download the single file</a>
+  </div>
+  <div class="facts">
+    <span><b>0</b> dependencies</span>
+    <span><b>0</b> network calls</span>
+    <span><b>1</b> HTML file</span>
+    <span><b>16</b> checks</span>
+    <span><b>48</b> tests passing</span>
+    <span><b>MIT</b> licensed</span>
+  </div>
+</div></div>
+
+<div class="alarm"><div class="wrap">
+  <h2>A black box over text does not remove the text.</h2>
+  <p>
+    It stays in the page content stream. Anyone gets it back by selecting the page and pressing
+    copy. This is not a theoretical risk — it is a recurring, public, career-damaging failure.
+  </p>
+
+  <div class="quote">
+    <p>“Redact a document, save it normally, and the unredacted version is still inside
+      the file you sent.”</p>
+  </div>
+
+  <p>
+    That second failure is the one almost nothing checks for. PDF supports <strong>incremental
+    saving</strong>: edits are appended and the original bytes are left exactly where they were,
+    chained through <code>/Prev</code>. That is ISO&nbsp;32000-2:2020 §7.5.6 working precisely as
+    specified — and it means <strong>a correct redaction still ships its own predecessor.</strong>
+  </p>
+
+  <div class="cites">
+    <div class="cite">
+      <div class="d">8 January 2019</div>
+      <div class="t"><strong>United States v. Manafort.</strong> Filed redactions defeated by
+        copy-and-paste within minutes of publication.
+        <a href="https://www.americanbar.org/groups/judicial/resources/judges-journal/archive/embarrassing-redaction-failures/" target="_blank" rel="noopener noreferrer">ABA Judges' Journal</a>
+      </div>
+    </div>
+    <div class="cite">
+      <div class="d">December 2025 – February 2026</div>
+      <div class="t"><strong>DOJ Epstein filings.</strong> ~12,000 text-based PDFs published with
+        rectangles over live text. One complaint yielded <strong>285 recoverable fragments</strong>.
+        The archive was re-released as flat images.
+        <a href="https://github.com/rhowardstone/Epstein-research-data/tree/main/defective_redactions" target="_blank" rel="noopener noreferrer">Research dataset</a>
+      </div>
+    </div>
+    <div class="cite">
+      <div class="d">PoPETs 2023</div>
+      <div class="t"><strong>Even deleted text can leak.</strong> Glyph positions alone can betray
+        removed words.
+        <a href="https://petsymposium.org/2023/files/papers/issue3/popets-2023-0069.pdf" target="_blank" rel="noopener noreferrer">Read the paper</a>
+      </div>
+    </div>
+  </div>
+</div></div>
+
+<section><div class="wrap">
+  <h2 class="s">It shows you the text, not just a warning</h2>
+  <p class="sub">
+    Drop in a PDF. Peelback recovers what is hidden and prints it back to you, so you can judge
+    the damage yourself rather than trust a severity label.
+  </p>
+  <div class="shot">
+    <img src="https://raw.githubusercontent.com/Ax1zz/peelback/main/docs/screenshot-covered-text.png"
+         alt="Peelback showing a critical finding with the witness name and account number recovered from underneath black redaction boxes">
+  </div>
+  <p class="cap">Text recovered from under two black rectangles, with a full list of every check performed.</p>
+</div></section>
+
+<section style="padding-top:0"><div class="wrap">
+  <div class="shot">
+    <img src="https://raw.githubusercontent.com/Ax1zz/peelback/main/docs/screenshot-revisions.png"
+         alt="Peelback recovering an earlier revision of a document from inside the same file, showing the acquisition target and offer ceiling that were redacted in the current version">
+  </div>
+  <p class="cap">An earlier saved revision reconstructed from inside the same file — the acquisition target and the price that were removed.</p>
+</div></section>
+
+<section><div class="wrap">
+  <h2 class="s">Sixteen checks</h2>
+  <p class="sub">Three of them are not available in any other browser-based tool.</p>
+  <div class="grid">
+    <div class="card"><span class="lv c">Critical</span><h3>Covered text</h3>
+      <p>Text under an opaque shape of the same colour. Recovers and prints it.</p></div>
+    <div class="card new"><span class="lv c">Critical</span><h3>Prior revisions</h3>
+      <p>Reconstructs earlier saved generations and diffs them against the current one.</p></div>
+    <div class="card"><span class="lv c">Critical</span><h3>Invisible text</h3>
+      <p>Rendering mode 3 and clip-only text. Downgraded when it is a legitimate OCR layer.</p></div>
+    <div class="card"><span class="lv c">Critical</span><h3>Unapplied redactions</h3>
+      <p>Marks placed but never committed, leaving the content entirely intact.</p></div>
+    <div class="card new"><span class="lv h">High</span><h3>Off-canvas content</h3>
+      <p>Crop box smaller than the page, with text hiding in the trimmed margin.</p></div>
+    <div class="card new"><span class="lv h">High</span><h3>Page thumbnails</h3>
+      <p>Stored <code>/Thumb</code> images that can still depict a page from before an edit.</p></div>
+    <div class="card"><span class="lv h">High</span><h3>Leaked file paths</h3>
+      <p>Metadata exposing a username, a client name, an internal folder structure.</p></div>
+    <div class="card"><span class="lv h">High</span><h3>Attachments</h3>
+      <p>Whole files embedded inside the PDF, extractable by any recipient.</p></div>
+    <div class="card"><span class="lv m">Medium</span><h3>Comments &amp; forms</h3>
+      <p>Review notes with author names, and filled fields including hidden ones.</p></div>
+    <div class="card"><span class="lv m">Medium</span><h3>Hidden layers</h3>
+      <p>Optional content groups switched off by default — one click from visible.</p></div>
+    <div class="card"><span class="lv m">Medium</span><h3>Active content</h3>
+      <p>JavaScript, launch actions and automatic actions embedded in the file.</p></div>
+    <div class="card"><span class="lv m">Low</span><h3>Bookmarks &amp; links</h3>
+      <p>Outline titles that keep original section names, and external link targets.</p></div>
+  </div>
+</div></section>
+
+<section style="padding-top:8px"><div class="wrap">
+  <h2 class="s">Why it can see further</h2>
+  <p class="sub">
+    Every other browser-based checker is built on pdf.js, which deliberately does not expose raw
+    cross-reference chains, prior revisions, <code>/Thumb</code> entries, or separate CropBox and
+    MediaBox values. They all inherit the same ceiling. Peelback ships its own PDF parser.
+  </p>
+  <div class="wrapx"><table>
+    <tr>
+      <th>Capability</th><th>Browser tools</th><th>Acrobat Pro</th>
+      <th>Sherlock</th><th class="pb">Peelback</th>
+    </tr>
+    <tr><td>Price</td><td>free</td><td>$239.88/yr</td><td>free / $29</td><td class="pb">free</td></tr>
+    <tr><td>Runs in a browser, no upload</td><td>✅</td><td>—</td><td>—</td><td class="pb">✅</td></tr>
+    <tr><td>Covered text</td><td>✅</td><td>partial</td><td>✅</td><td class="pb">✅</td></tr>
+    <tr><td>Metadata, XMP, file paths</td><td>✅</td><td>✅</td><td>✅</td><td class="pb">✅</td></tr>
+    <tr><td>Invisible text (mode 3)</td><td>❌</td><td>✅</td><td>✅</td><td class="pb">✅</td></tr>
+    <tr><td><b>Prior incremental revisions</b></td><td>❌</td><td>✅</td><td>✅</td><td class="pb">✅</td></tr>
+    <tr><td><b>CropBox / MediaBox off-canvas</b></td><td>❌</td><td>❌</td><td>❌</td><td class="pb">✅</td></tr>
+    <tr><td><b>Embedded page thumbnails</b></td><td>❌</td><td>❌</td><td>❌</td><td class="pb">✅</td></tr>
+    <tr><td>Single auditable file, air-gappable</td><td>❌</td><td>❌</td><td>❌</td><td class="pb">✅</td></tr>
+  </table></div>
+  <p class="cap" style="text-align:left;margin-top:12px">
+    Capabilities observed August 2026. Peelback reports; it does not remove. To actually destroy
+    content, rasterise the document.
+  </p>
+</div></section>
+
+<section style="padding-top:8px"><div class="wrap">
+  <h2 class="s">You do not have to trust the privacy policy</h2>
+  <p class="sub">
+    The people who most need to verify a redaction are exactly the people who cannot upload the
+    document to find out. So the guarantee is structural, not contractual.
+  </p>
+  <div class="trust"><ul>
+    <li><b>No network calls of any kind.</b> No <code>&lt;script src&gt;</code>, no
+      <code>&lt;link&gt;</code>, no web fonts, no analytics. The build script <em>fails</em> if it
+      would emit a file referencing anything remote, and a test asserts it independently.</li>
+    <li><b>Zero dependencies.</b> Not "few" — the <code>dependencies</code> and
+      <code>devDependencies</code> blocks are empty. There is no supply chain to audit because
+      there is no supply chain. Even DEFLATE decompression is implemented in the repo and
+      fuzz-tested against zlib.</li>
+    <li><b>The test is trivial.</b> Save the HTML file, turn off your network, open it. It still
+      works. That is the whole proof.</li>
+    <li><b>Tests run against real PDFs with planted leaks</b> — genuine <code>/Prev</code> chains,
+      genuine rectangles over genuine text — and assert that a clean file produces zero findings,
+      because a tool that cries wolf gets ignored.</li>
+  </ul></div>
+</div></section>
+
+<section style="padding-top:8px"><div class="wrap">
+  <h2 class="s">Use it in thirty seconds</h2>
+  <pre><span class="c"># one file, no install — open it and drop in a PDF</span>
+open dist/peelback.html
+
+<span class="c"># or from the command line</span>
+npx peelback brief.pdf
+npx peelback *.pdf --quiet --json
+
+<span class="c"># block anything recoverable from leaving the building</span>
+peelback ./outbound/*.pdf || { echo <span class="g">"BLOCKED"</span>; exit 1; }</pre>
+</div></section>
+
+<section style="padding-top:8px"><div class="wrap">
+  <h2 class="s">What it deliberately does not do</h2>
+  <ul class="limits">
+    <li><b>It does not fix anything.</b> Detector, not redactor. Pretending to be both is how
+      people get hurt.</li>
+    <li><b>It cannot read scanned pages.</b> A page that is one image has no text layer. Peelback
+      says so rather than letting silence read as safety.</li>
+    <li><b>It will not open encrypted PDFs.</b> A partial analysis would give false comfort.</li>
+    <li><b>No glyph-position recovery.</b> The PoPETs 2023 technique is real and not implemented,
+      so a clean report does not rule it out.</li>
+    <li><b>It is evidence, not a guarantee.</b> No tool can prove a document is safe to publish.</li>
+  </ul>
+</div></section>
+
+<footer><div class="wrap">
+  <p style="margin:0 0 8px">
+    <a href="https://github.com/Ax1zz/peelback" target="_blank" rel="noopener noreferrer">github.com/Ax1zz/peelback</a>
+    &nbsp;·&nbsp; MIT licensed &nbsp;·&nbsp; zero dependencies &nbsp;·&nbsp;
+    <a href="https://github.com/Ax1zz/peelback/blob/main/README.ru.md" target="_blank" rel="noopener noreferrer">Русский</a>
+  </p>
+  <p style="margin:0">Peelback reports what it can find. Absence of findings is not proof of safety.</p>
+</div></footer>
+
+</body>
+</html>
