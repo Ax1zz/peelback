@@ -1,0 +1,16 @@
+node_modules/
+npm-debug.log*
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Screenshot / demo builds are generated artefacts, not sources.
+dist/demo-*.html
+dist/shot-*.html
+
+# Never let a real document into the repository by accident.
+scratch/
+*.private.pdf
+samples/
