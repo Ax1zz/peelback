@@ -1,0 +1,4148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peelback — see what your PDF is still telling people</title>
+<meta name="description" content="A local, offline forensic audit for PDFs. Finds text under redaction boxes, earlier saved revisions, invisible text, hidden metadata and more. Your file never leaves your device.">
+<style>
+:root{
+  --paper:#f7f6f3; --surface:#ffffff; --ink:#15181d; --ink-2:#3d434e; --muted:#6b7280;
+  --line:#e2e0da; --line-2:#cfccc4;
+  --crit:#a4160f; --crit-bg:#fcf1f0; --crit-line:#e8c4c0;
+  --high:#8a4b00; --high-bg:#fdf5ea; --high-line:#e8d5b8;
+  --med:#4a5160;  --med-bg:#f3f4f6;  --med-line:#dcdfe4;
+  --low:#4b5563;  --clean:#0d6b4a;   --clean-bg:#eff7f2; --clean-line:#bfdccd;
+  --focus:#1a56c4;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:16px;line-height:1.6;-webkit-font-smoothing:antialiased;
+  font-feature-settings:"kern" 1,"liga" 1;
+}
+.wrap{max-width:920px;margin:0 auto;padding:0 24px}
+a{color:var(--focus)}
+:focus-visible{outline:2.5px solid var(--focus);outline-offset:2px;border-radius:3px}
+
+/* ---------------------------------------------------------------- header */
+header{padding:56px 0 30px;border-bottom:1px solid var(--line)}
+.brandline{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+h1{
+  font-size:31px;letter-spacing:-0.032em;font-weight:660;margin:0;
+  font-feature-settings:"ss01" 1;
+}
+h1 .mark{
+  display:inline-block;border-bottom:5px solid var(--crit);padding-bottom:1px;line-height:.95;
+}
+.ver{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.02em}
+.tagline{
+  font-size:20.5px;line-height:1.45;color:var(--ink-2);margin:16px 0 0;max-width:44ch;
+  letter-spacing:-0.012em;
+}
+.assure{
+  display:inline-flex;align-items:center;gap:9px;margin-top:22px;padding:8px 15px 8px 12px;
+  background:var(--surface);border:1px solid var(--line-2);border-radius:999px;
+  font-size:13.5px;color:var(--ink-2);
+}
+.assure .dot{width:8px;height:8px;border-radius:50%;background:var(--clean);flex:none;
+  box-shadow:0 0 0 3.5px rgba(13,107,74,.14)}
+.assure b{font-weight:620;color:var(--ink)}
+
+/* ------------------------------------------------------------- dropzone */
+main{padding:34px 0 0}
+#drop{
+  border:2px dashed var(--line-2);border-radius:14px;background:var(--surface);
+  padding:46px 28px;text-align:center;transition:border-color .15s,background .15s,transform .12s;
+  cursor:pointer;
+}
+#drop:hover{border-color:#a8a49a}
+#drop.over{border-color:var(--focus);background:#f4f7ff;transform:scale(1.006)}
+#drop.busy{cursor:progress;opacity:.62}
+.dz-title{font-size:18.5px;font-weight:620;letter-spacing:-0.014em}
+.dz-sub{color:var(--muted);font-size:14.5px;margin-top:7px}
+.dz-icon{
+  width:44px;height:44px;margin:0 auto 16px;border:2px solid var(--line-2);border-radius:6px;
+  position:relative;background:
+    linear-gradient(var(--ink) 0 0) 9px 14px/26px 3px no-repeat,
+    linear-gradient(var(--ink) 0 0) 9px 21px/26px 3px no-repeat,
+    linear-gradient(var(--crit) 0 0) 9px 28px/17px 6px no-repeat;
+  opacity:.82;
+}
+.btn{
+  font:inherit;font-size:14px;font-weight:560;padding:8px 16px;border-radius:7px;
+  border:1px solid var(--line-2);background:var(--surface);color:var(--ink);cursor:pointer;
+  transition:background .12s,border-color .12s;
+}
+.btn:hover{background:#f1efea;border-color:#b5b1a7}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn.primary:hover{background:#2a2f38}
+
+/* -------------------------------------------------------------- verdict */
+#out{margin-top:30px}
+.verdict{
+  border-radius:13px;padding:24px 26px;border:1px solid;display:flex;gap:20px;
+  align-items:flex-start;flex-wrap:wrap;
+}
+.verdict.v-crit{background:var(--crit-bg);border-color:var(--crit-line)}
+.verdict.v-high{background:var(--high-bg);border-color:var(--high-line)}
+.verdict.v-med{background:var(--med-bg);border-color:var(--med-line)}
+.verdict.v-clean{background:var(--clean-bg);border-color:var(--clean-line)}
+.verdict.v-err{background:#f4f4f5;border-color:var(--line-2)}
+.v-badge{
+  font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:.11em;
+  padding:6px 11px;border-radius:5px;color:#fff;white-space:nowrap;flex:none;margin-top:2px;
+}
+.v-crit .v-badge{background:var(--crit)} .v-high .v-badge{background:var(--high)}
+.v-med .v-badge{background:var(--med)}   .v-clean .v-badge{background:var(--clean)}
+.v-err .v-badge{background:#52565e}
+.v-body{flex:1;min-width:250px}
+.v-head{font-size:19px;font-weight:640;letter-spacing:-0.014em;line-height:1.35}
+.v-file{font-family:var(--mono);font-size:12.5px;color:var(--muted);margin-top:7px;word-break:break-all}
+
+.stats{
+  display:flex;gap:0;flex-wrap:wrap;margin-top:16px;border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;background:var(--surface);
+}
+.stat{padding:11px 17px;border-right:1px solid var(--line);flex:1;min-width:104px}
+.stat:last-child{border-right:0}
+.stat .k{font-size:11px;text-transform:uppercase;letter-spacing:.075em;color:var(--muted);font-weight:600}
+.stat .v{font-size:19px;font-weight:640;font-variant-numeric:tabular-nums;letter-spacing:-0.02em}
+
+/* ------------------------------------------------------------- findings */
+.sec-title{
+  font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);
+  font-weight:680;margin:34px 0 13px;
+}
+.finding{
+  background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--med);
+  border-radius:9px;padding:19px 22px;margin-bottom:13px;
+}
+.finding.s-critical{border-left-color:var(--crit)}
+.finding.s-high{border-left-color:var(--high)}
+.finding.s-medium{border-left-color:var(--med)}
+.finding.s-low,.finding.s-info{border-left-color:var(--line-2)}
+.f-top{display:flex;align-items:center;gap:11px;flex-wrap:wrap}
+.sev{
+  font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.09em;
+  padding:3px 8px;border-radius:4px;text-transform:uppercase;
+}
+.s-critical .sev{background:var(--crit);color:#fff}
+.s-high .sev{background:var(--high);color:#fff}
+.s-medium .sev{background:var(--med);color:#fff}
+.s-low .sev,.s-info .sev{background:#e5e3dd;color:var(--ink-2)}
+.f-title{font-size:16.5px;font-weight:625;letter-spacing:-0.012em}
+.f-where{font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.f-detail{color:var(--ink-2);font-size:14.8px;margin-top:9px;max-width:70ch}
+.f-remedy{
+  font-size:14px;margin-top:11px;padding:9px 13px;background:#f6f5f2;border-radius:7px;
+  color:var(--ink-2);border:1px solid var(--line);
+}
+.f-remedy b{color:var(--ink);font-weight:620}
+
+.evidence{
+  margin-top:13px;background:#14171c;border-radius:8px;overflow:hidden;
+  border:1px solid #262b33;
+}
+.ev-head{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  padding:7px 13px;background:#1b1f26;border-bottom:1px solid #262b33;
+  font-family:var(--mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+  color:#8b939f;font-weight:600;
+}
+.ev-copy{
+  font:inherit;font-size:10.5px;letter-spacing:.06em;background:transparent;color:#8b939f;
+  border:1px solid #333a44;border-radius:4px;padding:2px 8px;cursor:pointer;text-transform:uppercase;
+}
+.ev-copy:hover{color:#e8eaed;border-color:#4a525e}
+.ev-body{
+  font-family:var(--mono);font-size:12.8px;line-height:1.72;color:#e8eaed;
+  padding:12px 15px;max-height:340px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+}
+.ev-body .rev{color:#7fb2ff;display:block;margin-top:6px}
+.ev-body .more{color:#767e8a;font-style:italic}
+
+/* ------------------------------------------------------------ checklist */
+.checks{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.chk{
+  display:flex;align-items:center;gap:11px;padding:8px 17px;border-bottom:1px solid #f0eeea;
+  font-size:14px;
+}
+.chk:last-child{border-bottom:0}
+.chk .ic{font-family:var(--mono);font-size:12px;font-weight:700;width:17px;text-align:center;flex:none}
+.chk.pass .ic{color:var(--clean)}
+.chk.flag .ic{color:var(--crit)}
+.chk.skip .ic{color:var(--muted)}
+.chk .nm{flex:1}
+.chk.pass .nm{color:var(--ink-2)}
+.chk.flag .nm{font-weight:600}
+.chk .note{font-size:12.5px;color:var(--muted);font-family:var(--mono)}
+
+.warnings{
+  margin-top:20px;font-size:13.5px;color:var(--muted);background:var(--surface);
+  border:1px solid var(--line);border-radius:9px;padding:14px 18px;
+}
+.warnings ul{margin:7px 0 0;padding-left:19px}
+.warnings li{margin:3px 0}
+.actions{display:flex;gap:9px;margin-top:22px;flex-wrap:wrap}
+
+/* ---------------------------------------------------------------- about */
+.about{margin:64px 0 0;border-top:1px solid var(--line);padding-top:34px}
+.about h2{font-size:19px;font-weight:640;letter-spacing:-0.016em;margin:0 0 12px}
+.about h3{font-size:14.5px;font-weight:640;margin:26px 0 8px}
+.about p,.about li{color:var(--ink-2);font-size:14.8px;max-width:72ch}
+.about ul{padding-left:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:13px;margin-top:15px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:15px 17px}
+.card h4{margin:0 0 5px;font-size:14px;font-weight:640;letter-spacing:-0.008em}
+.card p{margin:0;font-size:13.4px;color:var(--muted);line-height:1.55}
+.card .tag{
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--crit);font-weight:700;display:block;margin-bottom:5px;
+}
+footer{margin:52px 0 60px;padding-top:22px;border-top:1px solid var(--line);
+  font-size:13px;color:var(--muted)}
+.hidden{display:none!important}
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+@media (max-width:620px){
+  header{padding:34px 0 22px} h1{font-size:26px} .tagline{font-size:17.5px}
+  .wrap{padding:0 17px} #drop{padding:34px 18px}
+  .verdict{padding:19px} .finding{padding:16px 17px}
+}
+@media print{
+  body{background:#fff} #drop,.actions,.about,.assure{display:none}
+  .finding,.verdict,.checks{break-inside:avoid}
+  .evidence{background:#fff;border:1px solid #999}
+  .ev-body{color:#000;max-height:none}
+  .ev-head{background:#eee;color:#333}
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<header>
+  <div class="brandline">
+    <h1><span class="mark">peelback</span></h1>
+    <span class="ver">v1.0.0</span>
+  </div>
+  <p class="tagline">See what your PDF is still telling people.</p>
+  <div class="assure">
+    <span class="dot" aria-hidden="true"></span>
+    <span><b>Nothing leaves this device.</b> No upload, no server, no network.</span>
+  </div>
+</header>
+
+<main>
+  <div id="drop" tabindex="0" role="button"
+       aria-label="Choose a PDF to audit, or drag one here">
+    <div class="dz-icon" aria-hidden="true"></div>
+    <div class="dz-title">Drop a PDF here</div>
+    <div class="dz-sub">or press to choose a file &middot; it is read in this tab and never sent anywhere</div>
+    <input type="file" id="file" accept="application/pdf,.pdf" class="hidden">
+  </div>
+
+  <div id="out" aria-live="polite"></div>
+
+  <section class="about">
+    <h2>Why this exists</h2>
+    <p>
+      Drawing a black box over text does not remove the text. It stays in the page content
+      stream, and anyone can recover it by selecting the page and pressing copy. This has gone
+      wrong publicly and repeatedly &mdash; in the Manafort filing in 2019, and across roughly
+      12,000 PDFs in the DOJ Epstein release of December 2025, where one complaint alone gave up
+      285 recoverable fragments before the archive was re-issued as flat images.
+    </p>
+    <p>
+      There is a second failure that almost nothing checks for. PDF supports
+      <em>incremental saving</em>: edits are appended to the end of the file and the original
+      bytes are left exactly where they were (ISO 32000-2, &sect;7.5.6). Redact a document, save
+      it the ordinary way, and the unredacted version is still sitting inside the file you sent.
+    </p>
+
+    <h3>What Peelback looks for</h3>
+    <div class="grid">
+      <div class="card"><span class="tag">Critical</span><h4>Covered text</h4>
+        <p>Text still present underneath an opaque shape of the same colour &mdash; the classic redaction failure. Recovers and shows you the text.</p></div>
+      <div class="card"><span class="tag">Critical</span><h4>Earlier revisions</h4>
+        <p>Reconstructs previous saved generations from inside the file and reports text that exists in an older one but not the current one.</p></div>
+      <div class="card"><span class="tag">Critical</span><h4>Invisible text</h4>
+        <p>Rendering mode 3, and near-white text with nothing dark behind it. Invisible on screen, perfectly extractable.</p></div>
+      <div class="card"><span class="tag">Critical</span><h4>Unapplied redactions</h4>
+        <p>Redaction marks that were placed but never committed, so the content underneath is entirely intact.</p></div>
+      <div class="card"><span class="tag">High</span><h4>Cropped-away content</h4>
+        <p>A crop box smaller than the page. Cropping only changes what is displayed; the trimmed margin is still in the file.</p></div>
+      <div class="card"><span class="tag">High</span><h4>Page thumbnails</h4>
+        <p>Stored thumbnails are not regenerated when a page changes, so they can still show the page as it looked before an edit.</p></div>
+      <div class="card"><span class="tag">High</span><h4>Leaked file paths</h4>
+        <p>Metadata carrying an absolute path, which exposes a username, a client or matter name, and an internal folder structure.</p></div>
+      <div class="card"><span class="tag">High</span><h4>Attachments</h4>
+        <p>Whole files embedded inside the PDF, which recipients can extract.</p></div>
+      <div class="card"><span class="tag">Medium</span><h4>Comments &amp; form values</h4>
+        <p>Review notes with author names, and filled form fields including hidden ones.</p></div>
+      <div class="card"><span class="tag">Medium</span><h4>Hidden layers</h4>
+        <p>Optional content groups switched off by default &mdash; invisible on open, one click from visible.</p></div>
+      <div class="card"><span class="tag">Medium</span><h4>Active content</h4>
+        <p>JavaScript, launch actions and automatic actions embedded in the document.</p></div>
+      <div class="card"><span class="tag">Low</span><h4>Off-page text &amp; bookmarks</h4>
+        <p>Text parked beyond the page edge, and bookmark titles that keep original section names.</p></div>
+    </div>
+
+    <h3>What it does not do</h3>
+    <ul>
+      <li><b>It does not fix anything.</b> Peelback is a detector. To actually remove content, use a
+        tool that destroys it &mdash; or flatten the document to images.</li>
+      <li><b>It cannot read scanned pages.</b> A page that is one big image has no text layer to
+        examine. Peelback tells you when that is the case rather than reporting silence as safety.</li>
+      <li><b>It will not open encrypted PDFs.</b> Analysing one partially would give false comfort,
+        so it declines and says so.</li>
+      <li><b>It is evidence, not a guarantee.</b> No tool can prove a document is safe to publish.</li>
+    </ul>
+
+    <h3>How the privacy claim is verifiable</h3>
+    <p>
+      This page is a single HTML file with no <code>&lt;script src&gt;</code>, no
+      <code>&lt;link&gt;</code>, no web fonts and no analytics. Save it, disconnect from the
+      network, and it still works &mdash; that is the test. You can also read it: the whole
+      engine is in this one file, and the build refuses to emit a version that references
+      anything remote.
+    </p>
+  </section>
+
+  <footer>
+    Peelback v1.0.0 &middot; MIT licensed &middot; runs entirely in your browser.
+    Reports what it can find; absence of findings is not proof of safety.
+  </footer>
+</main>
+</div>
+
+<script>
+(function () {
+'use strict';
+var __mod = {}, __cache = {};
+function __req(id) {
+  if (__cache[id]) return __cache[id].exports;
+  var m = { exports: {} };
+  __cache[id] = m;
+  __mod[id](m, m.exports);
+  return m.exports;
+}
+__mod["inflate"] = function (module, exports) {
+/**
+ * Pure-JavaScript DEFLATE (RFC 1951) and zlib (RFC 1950) decoder.
+ *
+ * Peelback ships as a single auditable HTML file with no dependencies and no CDN,
+ * so it cannot use pako in the browser or zlib in Node. This is that decoder.
+ *
+ * Verified against Node's zlib.deflateSync in test/inflate.test.js.
+ */
+
+'use strict';
+
+const LENGTH_BASE = [
+  3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+  35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+];
+const LENGTH_EXTRA = [
+  0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
+  3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const DIST_BASE = [
+  1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
+  257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193,
+  12289, 16385, 24577,
+];
+const DIST_EXTRA = [
+  0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
+  7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+];
+const CODE_LENGTH_ORDER = [
+  16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
+
+class InflateError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'InflateError';
+  }
+}
+
+/**
+ * Canonical Huffman decoding table.
+ *
+ * `counts[n]` is how many symbols have code length n; `symbols` lists the symbols
+ * ordered by (length, symbol value). This is the compact representation from the
+ * puff.c reference decoder, which decodes bit-by-bit without building a lookup
+ * table -- slower than a multi-level LUT but far easier to verify as correct,
+ * which matters more here than raw speed.
+ */
+function buildHuffman(lengths, maxSymbols) {
+  const counts = new Int32Array(16);
+  for (let i = 0; i < maxSymbols; i++) counts[lengths[i]]++;
+  counts[0] = 0;
+
+  // Reject over-subscribed code sets (more codes than the bit-length allows).
+  let left = 1;
+  for (let len = 1; len <= 15; len++) {
+    left <<= 1;
+    left -= counts[len];
+    if (left < 0) throw new InflateError('over-subscribed Huffman code');
+  }
+
+  const offsets = new Int32Array(16);
+  for (let len = 1; len < 15; len++) offsets[len + 1] = offsets[len] + counts[len];
+
+  const symbols = new Int32Array(maxSymbols);
+  for (let sym = 0; sym < maxSymbols; sym++) {
+    if (lengths[sym] !== 0) symbols[offsets[lengths[sym]]++] = sym;
+  }
+  return { counts, symbols };
+}
+
+class BitReader {
+  constructor(bytes, start) {
+    this.bytes = bytes;
+    this.pos = start;
+    this.bitBuf = 0;
+    this.bitCount = 0;
+  }
+
+  /** Read `n` bits LSB-first. */
+  bits(n) {
+    let val = this.bitBuf;
+    while (this.bitCount < n) {
+      if (this.pos >= this.bytes.length) {
+        throw new InflateError('unexpected end of compressed stream');
+      }
+      val |= this.bytes[this.pos++] << this.bitCount;
+      this.bitCount += 8;
+    }
+    this.bitBuf = val >>> n;
+    this.bitCount -= n;
+    return val & ((1 << n) - 1);
+  }
+
+  /** Decode one symbol using a canonical Huffman table. */
+  decode(table) {
+    const { counts, symbols } = table;
+    let code = 0;
+    let first = 0;
+    let index = 0;
+    for (let len = 1; len <= 15; len++) {
+      code |= this.bits(1);
+      const count = counts[len];
+      if (code - first < count) return symbols[index + (code - first)];
+      index += count;
+      first += count;
+      first <<= 1;
+      code <<= 1;
+    }
+    throw new InflateError('invalid Huffman code');
+  }
+
+  alignToByte() {
+    this.bitBuf = 0;
+    this.bitCount = 0;
+  }
+}
+
+class OutputBuffer {
+  constructor(initial) {
+    this.buf = new Uint8Array(Math.max(initial | 0, 1024));
+    this.length = 0;
+  }
+  _ensure(extra) {
+    if (this.length + extra <= this.buf.length) return;
+    let cap = this.buf.length;
+    while (cap < this.length + extra) cap *= 2;
+    const next = new Uint8Array(cap);
+    next.set(this.buf.subarray(0, this.length));
+    this.buf = next;
+  }
+  push(byte) {
+    this._ensure(1);
+    this.buf[this.length++] = byte;
+  }
+  copyFrom(distance, length) {
+    if (distance > this.length) {
+      throw new InflateError('back-reference points before start of output');
+    }
+    this._ensure(length);
+    let from = this.length - distance;
+    for (let i = 0; i < length; i++) this.buf[this.length++] = this.buf[from++];
+  }
+  appendRaw(bytes, offset, length) {
+    this._ensure(length);
+    this.buf.set(bytes.subarray(offset, offset + length), this.length);
+    this.length += length;
+  }
+  result() {
+    return this.buf.subarray(0, this.length);
+  }
+}
+
+let FIXED_LITERAL = null;
+let FIXED_DISTANCE = null;
+
+function fixedTables() {
+  if (FIXED_LITERAL) return { literal: FIXED_LITERAL, distance: FIXED_DISTANCE };
+  const lit = new Uint8Array(288);
+  for (let i = 0; i < 144; i++) lit[i] = 8;
+  for (let i = 144; i < 256; i++) lit[i] = 9;
+  for (let i = 256; i < 280; i++) lit[i] = 7;
+  for (let i = 280; i < 288; i++) lit[i] = 8;
+  const dist = new Uint8Array(30).fill(5);
+  FIXED_LITERAL = buildHuffman(lit, 288);
+  FIXED_DISTANCE = buildHuffman(dist, 30);
+  return { literal: FIXED_LITERAL, distance: FIXED_DISTANCE };
+}
+
+function readDynamicTables(reader) {
+  const hlit = reader.bits(5) + 257;
+  const hdist = reader.bits(5) + 1;
+  const hclen = reader.bits(4) + 4;
+  if (hlit > 286 || hdist > 30) throw new InflateError('invalid dynamic block header');
+
+  const clLengths = new Uint8Array(19);
+  for (let i = 0; i < hclen; i++) clLengths[CODE_LENGTH_ORDER[i]] = reader.bits(3);
+  const clTable = buildHuffman(clLengths, 19);
+
+  const lengths = new Uint8Array(hlit + hdist);
+  let i = 0;
+  while (i < hlit + hdist) {
+    const sym = reader.decode(clTable);
+    if (sym < 16) {
+      lengths[i++] = sym;
+    } else if (sym === 16) {
+      if (i === 0) throw new InflateError('repeat with no previous length');
+      const prev = lengths[i - 1];
+      let repeat = 3 + reader.bits(2);
+      while (repeat-- > 0 && i < lengths.length) lengths[i++] = prev;
+    } else if (sym === 17) {
+      let repeat = 3 + reader.bits(3);
+      while (repeat-- > 0 && i < lengths.length) lengths[i++] = 0;
+    } else {
+      let repeat = 11 + reader.bits(7);
+      while (repeat-- > 0 && i < lengths.length) lengths[i++] = 0;
+    }
+  }
+
+  return {
+    literal: buildHuffman(lengths.subarray(0, hlit), hlit),
+    distance: buildHuffman(lengths.subarray(hlit), hdist),
+  };
+}
+
+function inflateBlocks(reader, out, tolerant) {
+  for (;;) {
+    let final, type;
+    try {
+      final = reader.bits(1);
+      type = reader.bits(2);
+    } catch (err) {
+      if (tolerant && out.length > 0) return;
+      throw err;
+    }
+
+    try {
+      if (type === 0) {
+        reader.alignToByte();
+        if (reader.pos + 4 > reader.bytes.length) {
+          throw new InflateError('truncated stored block header');
+        }
+        const len = reader.bytes[reader.pos] | (reader.bytes[reader.pos + 1] << 8);
+        const nlen = reader.bytes[reader.pos + 2] | (reader.bytes[reader.pos + 3] << 8);
+        reader.pos += 4;
+        if ((len ^ 0xffff) !== nlen) throw new InflateError('stored block length check failed');
+        if (reader.pos + len > reader.bytes.length) {
+          throw new InflateError('truncated stored block body');
+        }
+        out.appendRaw(reader.bytes, reader.pos, len);
+        reader.pos += len;
+      } else if (type === 1 || type === 2) {
+        const tables = type === 1 ? fixedTables() : readDynamicTables(reader);
+        for (;;) {
+          const sym = reader.decode(tables.literal);
+          if (sym < 256) {
+            out.push(sym);
+          } else if (sym === 256) {
+            break;
+          } else {
+            const li = sym - 257;
+            if (li >= LENGTH_BASE.length) throw new InflateError('invalid length symbol');
+            const length = LENGTH_BASE[li] + reader.bits(LENGTH_EXTRA[li]);
+            const dsym = reader.decode(tables.distance);
+            if (dsym >= DIST_BASE.length) throw new InflateError('invalid distance symbol');
+            const distance = DIST_BASE[dsym] + reader.bits(DIST_EXTRA[dsym]);
+            out.copyFrom(distance, length);
+          }
+        }
+      } else {
+        throw new InflateError('invalid block type 3');
+      }
+    } catch (err) {
+      // Real-world PDFs contain streams truncated by buggy producers. When we already
+      // recovered output, returning the partial result beats discarding evidence.
+      if (tolerant && out.length > 0) return;
+      throw err;
+    }
+
+    if (final) return;
+  }
+}
+
+/**
+ * Raw DEFLATE stream (RFC 1951).
+ * @param {Uint8Array} bytes
+ * @param {{tolerant?: boolean, expected?: number}} [opts]
+ * @returns {Uint8Array}
+ */
+function inflateRaw(bytes, opts = {}) {
+  if (!(bytes instanceof Uint8Array)) throw new TypeError('inflateRaw expects a Uint8Array');
+  const out = new OutputBuffer(opts.expected || bytes.length * 4);
+  const reader = new BitReader(bytes, 0);
+  inflateBlocks(reader, out, opts.tolerant !== false);
+  return out.result();
+}
+
+/**
+ * zlib-wrapped DEFLATE (RFC 1950), which is what PDF's FlateDecode uses.
+ * Falls back to raw DEFLATE when the two-byte header is absent or corrupt, because
+ * a meaningful number of PDFs in the wild are written that way.
+ *
+ * @param {Uint8Array} bytes
+ * @param {{tolerant?: boolean, expected?: number}} [opts]
+ * @returns {Uint8Array}
+ */
+function inflate(bytes, opts = {}) {
+  if (!(bytes instanceof Uint8Array)) throw new TypeError('inflate expects a Uint8Array');
+  if (bytes.length === 0) return new Uint8Array(0);
+
+  const cmf = bytes[0];
+  const flg = bytes[1];
+  const looksZlib =
+    bytes.length > 2 &&
+    (cmf & 0x0f) === 8 &&
+    ((cmf << 8) | flg) % 31 === 0 &&
+    (flg & 0x20) === 0; // preset dictionary unsupported, and vanishingly rare in PDFs
+
+  if (looksZlib) {
+    try {
+      const out = new OutputBuffer(opts.expected || bytes.length * 4);
+      const reader = new BitReader(bytes, 2);
+      inflateBlocks(reader, out, opts.tolerant !== false);
+      return out.result();
+    } catch (err) {
+      // fall through and retry as raw
+    }
+  }
+
+  return inflateRaw(bytes, opts);
+}
+
+module.exports = { inflate, inflateRaw, InflateError };
+
+};
+
+__mod["lexer"] = function (module, exports) {
+/**
+ * PDF tokenizer and object parser.
+ *
+ * Operates directly on bytes, because PDF is a binary format and strings inside it
+ * are byte sequences, not text. Anything that assumes UTF-8 will silently corrupt
+ * evidence, which for a forensic tool is worse than failing.
+ */
+
+'use strict';
+
+class Name {
+  constructor(name) { this.name = name; }
+  toString() { return '/' + this.name; }
+}
+const nameCache = new Map();
+function nm(s) {
+  let n = nameCache.get(s);
+  if (!n) { n = new Name(s); nameCache.set(s, n); }
+  return n;
+}
+
+class Ref {
+  constructor(num, gen) { this.num = num; this.gen = gen; }
+  get key() { return this.num + 'R' + this.gen; }
+  toString() { return `${this.num} ${this.gen} R`; }
+}
+
+class PDFString {
+  constructor(bytes, isHex) { this.bytes = bytes; this.isHex = !!isHex; }
+
+  /**
+   * Decode to a JS string. PDF text strings are either UTF-16BE (BOM-prefixed),
+   * UTF-8 (BOM-prefixed, PDF 2.0), or PDFDocEncoding, which is Latin-1 for the
+   * printable range we care about.
+   */
+  toText() {
+    const b = this.bytes;
+    if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) {
+      let s = '';
+      for (let i = 2; i + 1 < b.length; i += 2) s += String.fromCharCode((b[i] << 8) | b[i + 1]);
+      return s;
+    }
+    if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) {
+      try { return new TextDecoder('utf-8').decode(b.subarray(3)); } catch { /* fall through */ }
+    }
+    let s = '';
+    for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return s;
+  }
+  toString() { return this.toText(); }
+}
+
+class Dict {
+  constructor(map) { this.map = map || new Map(); }
+  get(key) { return this.map.get(key); }
+  has(key) { return this.map.has(key); }
+  set(key, value) { this.map.set(key, value); }
+  keys() { return [...this.map.keys()]; }
+  entries() { return [...this.map.entries()]; }
+  get size() { return this.map.size; }
+}
+
+class StreamObj {
+  constructor(dict, raw) { this.dict = dict; this.raw = raw; }
+}
+
+const EOF = Symbol('EOF');
+const CMD = Symbol('CMD');
+class Command {
+  constructor(op) { this.op = op; }
+  toString() { return this.op; }
+}
+
+function isWhite(c) {
+  return c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09 || c === 0x0c || c === 0x00;
+}
+function isDelim(c) {
+  return c === 0x28 || c === 0x29 || c === 0x3c || c === 0x3e || c === 0x5b ||
+         c === 0x5d || c === 0x7b || c === 0x7d || c === 0x2f || c === 0x25;
+}
+function isRegular(c) { return !isWhite(c) && !isDelim(c); }
+function hexVal(c) {
+  if (c >= 0x30 && c <= 0x39) return c - 0x30;
+  if (c >= 0x41 && c <= 0x46) return c - 0x37;
+  if (c >= 0x61 && c <= 0x66) return c - 0x57;
+  return -1;
+}
+
+class Lexer {
+  constructor(bytes, pos = 0, end = -1) {
+    this.bytes = bytes;
+    this.pos = pos;
+    this.end = end < 0 ? bytes.length : end;
+  }
+
+  skipWhitespaceAndComments() {
+    const b = this.bytes;
+    while (this.pos < this.end) {
+      const c = b[this.pos];
+      if (isWhite(c)) { this.pos++; continue; }
+      if (c === 0x25) { // '%' comment runs to end of line
+        while (this.pos < this.end && b[this.pos] !== 0x0a && b[this.pos] !== 0x0d) this.pos++;
+        continue;
+      }
+      break;
+    }
+  }
+
+  /** Returns a number, PDFString, Name, Command, or EOF. Structure is assembled by Parser. */
+  nextToken() {
+    this.skipWhitespaceAndComments();
+    if (this.pos >= this.end) return EOF;
+    const b = this.bytes;
+    const c = b[this.pos];
+
+    if ((c >= 0x30 && c <= 0x39) || c === 0x2b || c === 0x2d || c === 0x2e) return this.readNumber();
+    if (c === 0x28) return this.readLiteralString();
+    if (c === 0x2f) return this.readName();
+    if (c === 0x3c) {
+      if (b[this.pos + 1] === 0x3c) { this.pos += 2; return new Command('<<'); }
+      return this.readHexString();
+    }
+    if (c === 0x3e) {
+      if (b[this.pos + 1] === 0x3e) { this.pos += 2; return new Command('>>'); }
+      this.pos++; return new Command('>');
+    }
+    if (c === 0x5b) { this.pos++; return new Command('['); }
+    if (c === 0x5d) { this.pos++; return new Command(']'); }
+    if (c === 0x7b) { this.pos++; return new Command('{'); }
+    if (c === 0x7d) { this.pos++; return new Command('}'); }
+    if (c === 0x29) { this.pos++; return new Command(')'); } // stray, tolerate
+
+    // Bare keyword: obj, endobj, stream, R, true, false, null, or a content operator
+    const start = this.pos;
+    while (this.pos < this.end && isRegular(b[this.pos])) this.pos++;
+    if (this.pos === start) { this.pos++; return new Command(String.fromCharCode(c)); }
+    let s = '';
+    for (let i = start; i < this.pos; i++) s += String.fromCharCode(b[i]);
+    return new Command(s);
+  }
+
+  readNumber() {
+    const b = this.bytes;
+    const start = this.pos;
+    if (b[this.pos] === 0x2b || b[this.pos] === 0x2d) this.pos++;
+    while (this.pos < this.end) {
+      const c = b[this.pos];
+      // Tolerate junk like "6.-2" and multiple dots by consuming number-ish bytes
+      if ((c >= 0x30 && c <= 0x39) || c === 0x2e || c === 0x2d || c === 0x2b || c === 0x45 || c === 0x65) this.pos++;
+      else break;
+    }
+    let s = '';
+    for (let i = start; i < this.pos; i++) s += String.fromCharCode(b[i]);
+    const v = parseFloat(s);
+    return Number.isFinite(v) ? v : 0;
+  }
+
+  readName() {
+    const b = this.bytes;
+    this.pos++; // skip '/'
+    let s = '';
+    while (this.pos < this.end && isRegular(b[this.pos])) {
+      let c = b[this.pos++];
+      if (c === 0x23 && this.pos + 1 < this.end) {
+        const h1 = hexVal(b[this.pos]);
+        const h2 = hexVal(b[this.pos + 1]);
+        if (h1 >= 0 && h2 >= 0) { c = (h1 << 4) | h2; this.pos += 2; }
+      }
+      s += String.fromCharCode(c);
+    }
+    return nm(s);
+  }
+
+  readLiteralString() {
+    const b = this.bytes;
+    this.pos++; // skip '('
+    const out = [];
+    let depth = 1;
+    while (this.pos < this.end) {
+      let c = b[this.pos++];
+      if (c === 0x5c) { // backslash escape
+        if (this.pos >= this.end) break;
+        const e = b[this.pos++];
+        switch (e) {
+          case 0x6e: out.push(0x0a); break; // \n
+          case 0x72: out.push(0x0d); break; // \r
+          case 0x74: out.push(0x09); break; // \t
+          case 0x62: out.push(0x08); break; // \b
+          case 0x66: out.push(0x0c); break; // \f
+          case 0x28: out.push(0x28); break;
+          case 0x29: out.push(0x29); break;
+          case 0x5c: out.push(0x5c); break;
+          case 0x0d: if (b[this.pos] === 0x0a) this.pos++; break; // line continuation
+          case 0x0a: break;
+          default:
+            if (e >= 0x30 && e <= 0x37) { // octal, up to 3 digits
+              let v = e - 0x30;
+              for (let k = 0; k < 2 && this.pos < this.end; k++) {
+                const d = b[this.pos];
+                if (d < 0x30 || d > 0x37) break;
+                v = v * 8 + (d - 0x30);
+                this.pos++;
+              }
+              out.push(v & 0xff);
+            } else out.push(e);
+        }
+        continue;
+      }
+      if (c === 0x28) { depth++; out.push(c); continue; }
+      if (c === 0x29) { depth--; if (depth === 0) break; out.push(c); continue; }
+      out.push(c);
+    }
+    return new PDFString(Uint8Array.from(out), false);
+  }
+
+  readHexString() {
+    const b = this.bytes;
+    this.pos++; // skip '<'
+    const out = [];
+    let hi = -1;
+    while (this.pos < this.end) {
+      const c = b[this.pos++];
+      if (c === 0x3e) break;
+      const v = hexVal(c);
+      if (v < 0) continue; // whitespace and junk are ignored per spec
+      if (hi < 0) hi = v;
+      else { out.push((hi << 4) | v); hi = -1; }
+    }
+    if (hi >= 0) out.push(hi << 4); // odd digit count: pad with 0
+    return new PDFString(Uint8Array.from(out), true);
+  }
+}
+
+/**
+ * Assembles tokens into PDF objects. `resolveStreamLength` lets the document layer
+ * resolve an indirect /Length; without it we fall back to scanning for `endstream`.
+ */
+class Parser {
+  constructor(bytes, pos = 0, end = -1, opts = {}) {
+    this.lexer = new Lexer(bytes, pos, end);
+    this.bytes = bytes;
+    this.resolveStreamLength = opts.resolveStreamLength || null;
+    this.maxDepth = opts.maxDepth || 64;
+  }
+  get pos() { return this.lexer.pos; }
+  set pos(v) { this.lexer.pos = v; }
+
+  parseObject(depth = 0) {
+    const tok = this.lexer.nextToken();
+    return this._fromToken(tok, depth);
+  }
+
+  _fromToken(tok, depth) {
+    if (tok === EOF) return EOF;
+    if (depth > this.maxDepth) return null; // defends against pathological nesting
+
+    if (typeof tok === 'number') {
+      // Could be "N G R" (reference) or just a number. Look ahead without committing.
+      const save = this.lexer.pos;
+      const t2 = this.lexer.nextToken();
+      if (typeof t2 === 'number' && Number.isInteger(tok) && Number.isInteger(t2) && tok >= 0) {
+        const save2 = this.lexer.pos;
+        const t3 = this.lexer.nextToken();
+        if (t3 instanceof Command && t3.op === 'R') return new Ref(tok, t2);
+        this.lexer.pos = save2;
+      }
+      this.lexer.pos = save;
+      return tok;
+    }
+
+    if (tok instanceof Name || tok instanceof PDFString) return tok;
+
+    if (tok instanceof Command) {
+      switch (tok.op) {
+        case '[': {
+          const arr = [];
+          for (;;) {
+            const t = this.lexer.nextToken();
+            if (t === EOF) break;
+            if (t instanceof Command && t.op === ']') break;
+            const v = this._fromToken(t, depth + 1);
+            if (v === EOF) break;
+            arr.push(v);
+          }
+          return arr;
+        }
+        case '<<': {
+          const dict = new Dict();
+          for (;;) {
+            const t = this.lexer.nextToken();
+            if (t === EOF) break;
+            if (t instanceof Command && t.op === '>>') break;
+            if (!(t instanceof Name)) continue; // skip malformed keys rather than abort
+            const v = this.parseObject(depth + 1);
+            if (v === EOF) break;
+            dict.set(t.name, v);
+          }
+          return this._maybeStream(dict);
+        }
+        case 'true': return true;
+        case 'false': return false;
+        case 'null': return null;
+        default: return tok; // content-stream operator, or endobj/obj markers
+      }
+    }
+    return tok;
+  }
+
+  /** After a dictionary, check for a `stream` keyword and capture the raw bytes. */
+  _maybeStream(dict) {
+    const save = this.lexer.pos;
+    const t = this.lexer.nextToken();
+    if (!(t instanceof Command) || t.op !== 'stream') {
+      this.lexer.pos = save;
+      return dict;
+    }
+    const b = this.bytes;
+    let p = this.lexer.pos;
+    // Per spec: 'stream' is followed by CRLF or LF (not CR alone), then data.
+    if (b[p] === 0x0d && b[p + 1] === 0x0a) p += 2;
+    else if (b[p] === 0x0a) p += 1;
+    else if (b[p] === 0x0d) p += 1; // tolerate non-conforming producers
+
+    const dataStart = p;
+    let len = dict.get('Length');
+    if (len instanceof Ref && this.resolveStreamLength) {
+      try { len = this.resolveStreamLength(len); } catch { len = null; }
+    }
+
+    let dataEnd = -1;
+    if (typeof len === 'number' && len >= 0 && dataStart + len <= b.length) {
+      // Trust /Length only if 'endstream' actually follows it.
+      const probe = dataStart + len;
+      const window = this._asciiAt(probe, 20);
+      if (/^\s*endstream/.test(window)) dataEnd = probe;
+    }
+    if (dataEnd < 0) dataEnd = this._scanForEndstream(dataStart);
+    if (dataEnd < 0) dataEnd = b.length;
+
+    const raw = b.subarray(dataStart, dataEnd);
+    // Move past 'endstream'
+    const idx = this._indexOf(ENDSTREAM, dataEnd);
+    this.lexer.pos = idx >= 0 ? idx + ENDSTREAM.length : dataEnd;
+    return new StreamObj(dict, raw);
+  }
+
+  _asciiAt(pos, n) {
+    let s = '';
+    for (let i = pos; i < Math.min(pos + n, this.bytes.length); i++) {
+      s += String.fromCharCode(this.bytes[i]);
+    }
+    return s;
+  }
+
+  _scanForEndstream(from) {
+    const idx = this._indexOf(ENDSTREAM, from);
+    if (idx < 0) return -1;
+    // Trim the EOL that precedes 'endstream', which is not part of the data.
+    let e = idx;
+    if (e > from && this.bytes[e - 1] === 0x0a) e--;
+    if (e > from && this.bytes[e - 1] === 0x0d) e--;
+    return e;
+  }
+
+  _indexOf(needle, from) {
+    const b = this.bytes;
+    const n = needle.length;
+    outer: for (let i = Math.max(0, from); i <= b.length - n; i++) {
+      for (let j = 0; j < n; j++) if (b[i + j] !== needle[j]) continue outer;
+      return i;
+    }
+    return -1;
+  }
+}
+
+const ENDSTREAM = Uint8Array.from([0x65, 0x6e, 0x64, 0x73, 0x74, 0x72, 0x65, 0x61, 0x6d]);
+
+/** Byte-level substring search over a Uint8Array. Returns -1 when absent. */
+function indexOfBytes(haystack, needleStr, from = 0) {
+  const needle = [];
+  for (let i = 0; i < needleStr.length; i++) needle.push(needleStr.charCodeAt(i));
+  const n = needle.length;
+  outer: for (let i = Math.max(0, from); i <= haystack.length - n; i++) {
+    for (let j = 0; j < n; j++) if (haystack[i + j] !== needle[j]) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+/** Last occurrence of a byte pattern at or before `from`. */
+function lastIndexOfBytes(haystack, needleStr, from = -1) {
+  const needle = [];
+  for (let i = 0; i < needleStr.length; i++) needle.push(needleStr.charCodeAt(i));
+  const n = needle.length;
+  const start = from < 0 ? haystack.length - n : Math.min(from, haystack.length - n);
+  outer: for (let i = start; i >= 0; i--) {
+    for (let j = 0; j < n; j++) if (haystack[i + j] !== needle[j]) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+module.exports = {
+  Name, nm, Ref, PDFString, Dict, StreamObj, Command, Lexer, Parser,
+  EOF, CMD, indexOfBytes, lastIndexOfBytes, isWhite, isDelim, isRegular,
+};
+
+};
+
+__mod["filters"] = function (module, exports) {
+/**
+ * PDF stream filters and predictors.
+ *
+ * Only the filters that carry recoverable *text* matter to a leak audit, so image
+ * codecs (DCT, JPX, JBIG2, CCITT) are detected and reported as opaque rather than
+ * decoded -- Peelback needs to know a thumbnail exists, not to render it.
+ */
+
+'use strict';
+
+const { inflate } = __req("inflate");
+const { Name, Dict } = __req("lexer");
+
+const IMAGE_FILTERS = new Set(['DCTDecode', 'DCT', 'JPXDecode', 'JBIG2Decode', 'CCITTFaxDecode', 'CCF']);
+
+function asciiHexDecode(bytes) {
+  const out = [];
+  let hi = -1;
+  for (let i = 0; i < bytes.length; i++) {
+    const c = bytes[i];
+    if (c === 0x3e) break; // '>' EOD
+    let v = -1;
+    if (c >= 0x30 && c <= 0x39) v = c - 0x30;
+    else if (c >= 0x41 && c <= 0x46) v = c - 0x37;
+    else if (c >= 0x61 && c <= 0x66) v = c - 0x57;
+    else continue;
+    if (hi < 0) hi = v;
+    else { out.push((hi << 4) | v); hi = -1; }
+  }
+  if (hi >= 0) out.push(hi << 4);
+  return Uint8Array.from(out);
+}
+
+function ascii85Decode(bytes) {
+  const out = [];
+  let tuple = 0;
+  let count = 0;
+  let i = 0;
+  // Optional '<~' prefix
+  if (bytes[0] === 0x3c && bytes[1] === 0x7e) i = 2;
+  for (; i < bytes.length; i++) {
+    const c = bytes[i];
+    if (c === 0x7e) break; // '~' begins EOD
+    if (c === 0x7a && count === 0) { out.push(0, 0, 0, 0); continue; } // 'z' => four zero bytes
+    if (c < 0x21 || c > 0x75) continue; // whitespace and junk
+    tuple = tuple * 85 + (c - 0x21);
+    if (++count === 5) {
+      out.push((tuple >>> 24) & 0xff, (tuple >>> 16) & 0xff, (tuple >>> 8) & 0xff, tuple & 0xff);
+      tuple = 0; count = 0;
+    }
+  }
+  if (count > 0) {
+    // Pad the partial group with 'u' (84) then emit count-1 bytes
+    for (let k = count; k < 5; k++) tuple = tuple * 85 + 84;
+    const full = [(tuple >>> 24) & 0xff, (tuple >>> 16) & 0xff, (tuple >>> 8) & 0xff, tuple & 0xff];
+    for (let k = 0; k < count - 1; k++) out.push(full[k]);
+  }
+  return Uint8Array.from(out);
+}
+
+function runLengthDecode(bytes) {
+  const out = [];
+  let i = 0;
+  while (i < bytes.length) {
+    const n = bytes[i++];
+    if (n === 128) break; // EOD
+    if (n < 128) {
+      for (let k = 0; k <= n && i < bytes.length; k++) out.push(bytes[i++]);
+    } else {
+      const b = bytes[i++];
+      for (let k = 0; k < 257 - n; k++) out.push(b);
+    }
+  }
+  return Uint8Array.from(out);
+}
+
+function lzwDecode(bytes, earlyChange = 1) {
+  const out = [];
+  const dict = [];
+  const reset = () => {
+    dict.length = 0;
+    for (let i = 0; i < 256; i++) dict.push([i]);
+    dict.push(null, null); // 256 = clear, 257 = EOD
+  };
+  reset();
+
+  let codeWidth = 9;
+  let prev = null;
+  let bitBuf = 0;
+  let bitCount = 0;
+  let i = 0;
+
+  for (;;) {
+    while (bitCount < codeWidth) {
+      if (i >= bytes.length) return Uint8Array.from(out);
+      bitBuf = (bitBuf << 8) | bytes[i++];
+      bitCount += 8;
+    }
+    const code = (bitBuf >> (bitCount - codeWidth)) & ((1 << codeWidth) - 1);
+    bitCount -= codeWidth;
+
+    if (code === 256) { reset(); codeWidth = 9; prev = null; continue; }
+    if (code === 257) break;
+
+    let entry;
+    if (code < dict.length && dict[code]) entry = dict[code];
+    else if (prev) entry = prev.concat(prev[0]);
+    else break; // corrupt
+
+    for (const b of entry) out.push(b);
+    if (prev) dict.push(prev.concat(entry[0]));
+    prev = entry;
+
+    const limit = dict.length + earlyChange;
+    if (limit >= 512 && codeWidth === 9) codeWidth = 10;
+    else if (limit >= 1024 && codeWidth === 10) codeWidth = 11;
+    else if (limit >= 2048 && codeWidth === 11) codeWidth = 12;
+    else if (limit >= 4096 && codeWidth === 12) { reset(); codeWidth = 9; prev = null; }
+  }
+  return Uint8Array.from(out);
+}
+
+/** PNG (predictor >= 10) and TIFF (predictor 2) un-prediction. */
+function applyPredictor(data, params, resolve) {
+  const g = (k, d) => {
+    let v = params && params.get ? params.get(k) : undefined;
+    if (resolve) v = resolve(v);
+    return v === undefined || v === null ? d : v;
+  };
+  const predictor = g('Predictor', 1);
+  if (predictor <= 1) return data;
+
+  const colors = g('Colors', 1);
+  const bpc = g('BitsPerComponent', 8);
+  const columns = g('Columns', 1);
+  const bpp = Math.ceil((colors * bpc) / 8);
+  const rowLen = Math.ceil((colors * bpc * columns) / 8);
+
+  if (predictor === 2) {
+    if (bpc !== 8) return data; // sub-byte TIFF prediction is vanishingly rare in PDFs
+    const rows = Math.floor(data.length / rowLen);
+    for (let r = 0; r < rows; r++) {
+      const off = r * rowLen;
+      for (let c = bpp; c < rowLen; c++) data[off + c] = (data[off + c] + data[off + c - bpp]) & 0xff;
+    }
+    return data;
+  }
+
+  // PNG predictors: each row is prefixed by a filter-type byte.
+  const stride = rowLen + 1;
+  const rows = Math.floor(data.length / stride);
+  const out = new Uint8Array(rows * rowLen);
+  let prevRow = new Uint8Array(rowLen);
+
+  for (let r = 0; r < rows; r++) {
+    const ft = data[r * stride];
+    const src = data.subarray(r * stride + 1, r * stride + 1 + rowLen);
+    const row = out.subarray(r * rowLen, (r + 1) * rowLen);
+    row.set(src);
+    switch (ft) {
+      case 0: break; // None
+      case 1: for (let c = bpp; c < rowLen; c++) row[c] = (row[c] + row[c - bpp]) & 0xff; break;
+      case 2: for (let c = 0; c < rowLen; c++) row[c] = (row[c] + prevRow[c]) & 0xff; break;
+      case 3:
+        for (let c = 0; c < rowLen; c++) {
+          const left = c >= bpp ? row[c - bpp] : 0;
+          row[c] = (row[c] + ((left + prevRow[c]) >> 1)) & 0xff;
+        }
+        break;
+      case 4:
+        for (let c = 0; c < rowLen; c++) {
+          const a = c >= bpp ? row[c - bpp] : 0;
+          const b = prevRow[c];
+          const cc = c >= bpp ? prevRow[c - bpp] : 0;
+          const p = a + b - cc;
+          const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - cc);
+          const pred = pa <= pb && pa <= pc ? a : pb <= pc ? b : cc;
+          row[c] = (row[c] + pred) & 0xff;
+        }
+        break;
+      default: break; // unknown filter type: leave the row as-is
+    }
+    prevRow = row;
+  }
+  return out;
+}
+
+function toArray(v) {
+  if (v === undefined || v === null) return [];
+  return Array.isArray(v) ? v : [v];
+}
+
+/**
+ * Decode a stream's bytes through its filter chain.
+ * @returns {{data: Uint8Array, ok: boolean, imageFilter: string|null, error: string|null}}
+ */
+function decodeStream(streamObj, resolve = (x) => x) {
+  const dict = streamObj.dict;
+  let data = streamObj.raw;
+
+  const filters = toArray(resolve(dict.get('Filter') ?? dict.get('F')))
+    .map((f) => (resolve(f) instanceof Name ? resolve(f).name : null))
+    .filter(Boolean);
+  const parmsList = toArray(resolve(dict.get('DecodeParms') ?? dict.get('DP')));
+
+  if (filters.length === 0) return { data, ok: true, imageFilter: null, error: null };
+
+  for (let i = 0; i < filters.length; i++) {
+    const f = filters[i];
+    if (IMAGE_FILTERS.has(f)) {
+      // Stop here: the payload is an image codec we deliberately do not decode.
+      return { data, ok: false, imageFilter: f, error: null };
+    }
+    let parms = resolve(parmsList[i]);
+    if (!(parms instanceof Dict)) parms = null;
+    try {
+      switch (f) {
+        case 'FlateDecode': case 'Fl':
+          data = inflate(data, { tolerant: true });
+          break;
+        case 'LZWDecode': case 'LZW': {
+          let early = 1;
+          if (parms) { const e = resolve(parms.get('EarlyChange')); if (typeof e === 'number') early = e; }
+          data = lzwDecode(data, early);
+          break;
+        }
+        case 'ASCIIHexDecode': case 'AHx': data = asciiHexDecode(data); break;
+        case 'ASCII85Decode': case 'A85': data = ascii85Decode(data); break;
+        case 'RunLengthDecode': case 'RL': data = runLengthDecode(data); break;
+        case 'Crypt': break; // identity in practice for unencrypted documents
+        default:
+          return { data, ok: false, imageFilter: null, error: `unsupported filter /${f}` };
+      }
+      if (parms) data = applyPredictor(data, parms, resolve);
+    } catch (err) {
+      return { data, ok: false, imageFilter: null, error: `${f}: ${err.message}` };
+    }
+  }
+  return { data, ok: true, imageFilter: null, error: null };
+}
+
+module.exports = {
+  decodeStream, asciiHexDecode, ascii85Decode, runLengthDecode, lzwDecode,
+  applyPredictor, IMAGE_FILTERS,
+};
+
+};
+
+__mod["stdfonts"] = function (module, exports) {
+/**
+ * Glyph widths for the 14 standard PDF fonts.
+ *
+ * These fonts are allowed to omit a /Widths array because every conforming reader is
+ * required to know their metrics. A tool that guesses instead of knowing produces
+ * wrong bounding boxes, and wrong bounding boxes mean missed redactions -- so the
+ * numbers are here, from the Adobe Core 14 AFM metrics, in 1/1000 em units.
+ *
+ * Arrays are indexed from character code 32 (space) through 126 (~), which covers
+ * essentially all Latin body text. Codes outside that range fall back to the font's
+ * average width.
+ */
+
+'use strict';
+
+// prettier-ignore
+const HELVETICA = [
+  278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,
+  556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,
+  1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,
+  667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,
+  333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,
+  556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,
+];
+
+// prettier-ignore
+const HELVETICA_BOLD = [
+  278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,
+  556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,
+  975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,
+  667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,
+  333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,
+  611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,
+];
+
+// prettier-ignore
+const TIMES_ROMAN = [
+  250,333,408,500,500,833,778,180,333,333,500,564,250,333,250,278,
+  500,500,500,500,500,500,500,500,500,500,278,278,564,564,564,444,
+  921,722,667,667,722,611,556,722,722,333,389,722,611,889,722,722,
+  556,722,667,556,611,722,722,944,722,722,611,333,278,333,469,500,
+  333,444,500,444,500,444,333,500,500,278,278,500,278,778,500,500,
+  500,500,333,389,278,500,500,722,500,500,444,480,200,480,541,
+];
+
+// prettier-ignore
+const TIMES_BOLD = [
+  250,333,555,500,500,1000,833,278,333,333,500,570,250,333,250,278,
+  500,500,500,500,500,500,500,500,500,500,333,333,570,570,570,500,
+  930,722,667,722,722,667,611,778,778,389,500,778,667,944,722,778,
+  611,778,722,556,667,722,722,1000,722,722,667,333,278,333,581,500,
+  333,500,556,444,556,444,333,500,556,278,333,556,278,833,556,500,
+  556,556,444,389,333,556,500,722,500,500,444,394,220,394,520,
+];
+
+// prettier-ignore
+const TIMES_ITALIC = [
+  250,333,420,500,500,833,778,214,333,333,500,675,250,333,250,278,
+  500,500,500,500,500,500,500,500,500,500,333,333,675,675,675,500,
+  920,611,611,667,722,611,611,722,722,333,444,667,556,833,667,722,
+  611,722,611,500,556,722,611,833,611,556,556,389,278,389,422,500,
+  333,500,500,444,500,444,278,500,500,278,278,444,278,722,500,500,
+  500,500,389,389,278,500,444,667,444,444,389,400,275,400,541,
+];
+
+const COURIER = new Array(95).fill(600);
+
+const TABLES = {
+  Helvetica: HELVETICA,
+  'Helvetica-Bold': HELVETICA_BOLD,
+  'Helvetica-Oblique': HELVETICA,
+  'Helvetica-BoldOblique': HELVETICA_BOLD,
+  Arial: HELVETICA,
+  'Arial-Bold': HELVETICA_BOLD,
+  'Arial,Bold': HELVETICA_BOLD,
+  'Times-Roman': TIMES_ROMAN,
+  'Times-Bold': TIMES_BOLD,
+  'Times-Italic': TIMES_ITALIC,
+  'Times-BoldItalic': TIMES_BOLD,
+  TimesNewRoman: TIMES_ROMAN,
+  'TimesNewRoman,Bold': TIMES_BOLD,
+  Courier: COURIER,
+  'Courier-Bold': COURIER,
+  'Courier-Oblique': COURIER,
+  'Courier-BoldOblique': COURIER,
+  CourierNew: COURIER,
+  Symbol: null,
+  ZapfDingbats: null,
+};
+
+/**
+ * Resolve a /BaseFont name to a width table. Handles subset prefixes ("ABCDEF+Arial")
+ * and the many spellings producers use for the same face.
+ * @returns {number[]|null} widths indexed from code 32, in 1/1000 em
+ */
+function stdWidths(baseFont) {
+  if (!baseFont) return null;
+  let name = String(baseFont).replace(/^[A-Z]{6}\+/, '');
+
+  if (TABLES[name] !== undefined) return TABLES[name];
+
+  const lower = name.toLowerCase();
+  const bold = /bold|black|heavy|semibold|[-,]bd\b/.test(lower);
+  const italic = /italic|oblique|[-,]it\b/.test(lower);
+
+  if (/courier|mono/.test(lower)) return COURIER;
+  if (/times|serif|georgia|garamond|book|roman|minion|cambria/.test(lower)) {
+    if (bold) return TIMES_BOLD;
+    if (italic) return TIMES_ITALIC;
+    return TIMES_ROMAN;
+  }
+  if (/helvetica|arial|sans|verdana|tahoma|calibri|segoe|roboto|lato|open ?sans/.test(lower)) {
+    return bold ? HELVETICA_BOLD : HELVETICA;
+  }
+  return null;
+}
+
+module.exports = { stdWidths, HELVETICA, HELVETICA_BOLD, TIMES_ROMAN, TIMES_BOLD, TIMES_ITALIC, COURIER };
+
+};
+
+__mod["document"] = function (module, exports) {
+/**
+ * PDF document model: cross-reference resolution, object access, page tree,
+ * and -- the part that matters most here -- incremental revision recovery.
+ *
+ * ISO 32000-2:2020 sect. 7.5.6: incremental updates append changes and leave the
+ * original bytes intact, chaining revisions through /Prev. A document that was
+ * redacted and then saved incrementally still contains its unredacted predecessor.
+ * `getRevisions()` exposes those predecessors as independently loadable documents.
+ */
+
+'use strict';
+
+const {
+  Name, Ref, PDFString, Dict, StreamObj, Command, Parser, EOF,
+  indexOfBytes, lastIndexOfBytes,
+} = __req("lexer");
+const { decodeStream } = __req("filters");
+
+class PDFDocument {
+  constructor(bytes) {
+    this.bytes = bytes;
+    this.xref = new Map();        // objNum -> {type:'offset'|'instream', ...}
+    this.trailers = [];           // trailer dicts, newest first
+    this.cache = new Map();
+    this.objStmCache = new Map();
+    this.warnings = [];
+    this.encrypted = false;
+    this.encryptDict = null;
+    this.recovered = false;       // true when we had to scan instead of trusting xref
+    this.version = null;
+    this._resolving = new Set();  // reference-cycle guard
+  }
+
+  static load(bytes) {
+    if (!(bytes instanceof Uint8Array)) throw new TypeError('PDFDocument.load expects a Uint8Array');
+    const doc = new PDFDocument(bytes);
+    doc._readHeader();
+    try {
+      doc._readXrefChain();
+    } catch (err) {
+      doc.warnings.push(`xref parse failed (${err.message}); rebuilt by scanning`);
+    }
+    // Always build the scan index as a fallback: real-world files lie about offsets.
+    doc._buildScanIndex();
+    doc._detectEncryption();
+    return doc;
+  }
+
+  _readHeader() {
+    const head = this.bytes.subarray(0, Math.min(1024, this.bytes.length));
+    const idx = indexOfBytes(head, '%PDF-');
+    if (idx < 0) { this.warnings.push('no %PDF- header found'); return; }
+    let s = '';
+    for (let i = idx + 5; i < Math.min(idx + 13, head.length); i++) {
+      const c = String.fromCharCode(head[i]);
+      if (/[\d.]/.test(c)) s += c; else break;
+    }
+    this.version = s || null;
+    if (idx > 0) this.warnings.push(`%PDF- header is ${idx} bytes into the file, not at offset 0`);
+  }
+
+  // ---------------------------------------------------------------- xref
+
+  _readXrefChain() {
+    const tailFrom = Math.max(0, this.bytes.length - 2048);
+    const sxIdx = lastIndexOfBytes(this.bytes, 'startxref');
+    if (sxIdx < 0 || sxIdx < tailFrom - this.bytes.length) {
+      throw new Error('startxref not found');
+    }
+    const p = new Parser(this.bytes, sxIdx + 'startxref'.length);
+    const offset = p.parseObject();
+    if (typeof offset !== 'number') throw new Error('startxref value is not a number');
+
+    const seen = new Set();
+    let next = offset;
+    let guard = 0;
+    while (typeof next === 'number' && next >= 0 && next < this.bytes.length && !seen.has(next)) {
+      if (++guard > 128) { this.warnings.push('xref chain longer than 128 sections; stopped'); break; }
+      seen.add(next);
+      const trailer = this._readXrefSection(next);
+      if (!trailer) break;
+      this.trailers.push(trailer);
+      // /XRefStm points at a cross-reference stream in a hybrid-reference file.
+      const hybrid = trailer.get('XRefStm');
+      if (typeof hybrid === 'number' && !seen.has(hybrid)) {
+        seen.add(hybrid);
+        const t2 = this._readXrefSection(hybrid);
+        if (t2) this.trailers.push(t2);
+      }
+      next = trailer.get('Prev');
+      if (next instanceof Ref) next = null;
+    }
+    if (this.trailers.length === 0) throw new Error('no trailer recovered');
+  }
+
+  /** Reads either a classic `xref` table or a cross-reference stream. Returns the trailer dict. */
+  _readXrefSection(offset) {
+    const probe = this._ascii(offset, 20);
+    if (/^\s*xref/.test(probe)) return this._readXrefTable(offset);
+    return this._readXrefStream(offset);
+  }
+
+  _readXrefTable(offset) {
+    const parser = new Parser(this.bytes, offset);
+    let tok = parser.lexer.nextToken();
+    if (!(tok instanceof Command) || tok.op !== 'xref') return null;
+
+    for (;;) {
+      const save = parser.lexer.pos;
+      tok = parser.lexer.nextToken();
+      if (tok === EOF) return null;
+      if (tok instanceof Command && tok.op === 'trailer') {
+        const t = parser.parseObject();
+        return t instanceof Dict ? t : null;
+      }
+      if (typeof tok !== 'number') { parser.lexer.pos = save; return null; }
+      const start = tok;
+      const count = parser.lexer.nextToken();
+      if (typeof count !== 'number') return null;
+
+      for (let i = 0; i < count; i++) {
+        const f1 = parser.lexer.nextToken();
+        const f2 = parser.lexer.nextToken();
+        const f3 = parser.lexer.nextToken();
+        if (typeof f1 !== 'number' || typeof f2 !== 'number') return null;
+        const inUse = f3 instanceof Command && f3.op === 'n';
+        const num = start + i;
+        if (inUse && !this.xref.has(num)) {
+          this.xref.set(num, { type: 'offset', offset: f1, gen: f2 });
+        }
+      }
+    }
+  }
+
+  _readXrefStream(offset) {
+    const parser = new Parser(this.bytes, offset);
+    // Expect: N G obj << ... >> stream
+    const t1 = parser.lexer.nextToken();
+    const t2 = parser.lexer.nextToken();
+    const t3 = parser.lexer.nextToken();
+    if (typeof t1 !== 'number' || typeof t2 !== 'number' ||
+        !(t3 instanceof Command) || t3.op !== 'obj') return null;
+
+    const obj = parser.parseObject();
+    if (!(obj instanceof StreamObj)) return null;
+    const dict = obj.dict;
+
+    const dec = decodeStream(obj, (v) => this.resolve(v));
+    if (!dec.ok && dec.data.length === 0) return null;
+    const data = dec.data;
+
+    const w = (dict.get('W') || []).map((x) => this.resolve(x));
+    if (w.length < 3) return null;
+    const [w0, w1, w2] = w.map((x) => (typeof x === 'number' ? x : 0));
+    const rowLen = w0 + w1 + w2;
+    if (rowLen <= 0) return null;
+
+    const size = this.resolve(dict.get('Size'));
+    let index = this.resolve(dict.get('Index'));
+    if (!Array.isArray(index)) index = [0, typeof size === 'number' ? size : 0];
+
+    let pos = 0;
+    const readField = (width, dflt) => {
+      if (width === 0) return dflt;
+      let v = 0;
+      for (let k = 0; k < width; k++) v = v * 256 + (data[pos++] | 0);
+      return v;
+    };
+
+    for (let s = 0; s + 1 < index.length; s += 2) {
+      const start = this.resolve(index[s]);
+      const count = this.resolve(index[s + 1]);
+      for (let i = 0; i < count; i++) {
+        if (pos + rowLen > data.length) break;
+        const type = readField(w0, 1);
+        const f2v = readField(w1, 0);
+        const f3v = readField(w2, 0);
+        const num = start + i;
+        if (this.xref.has(num)) continue;
+        if (type === 1) this.xref.set(num, { type: 'offset', offset: f2v, gen: f3v });
+        else if (type === 2) this.xref.set(num, { type: 'instream', stmNum: f2v, idx: f3v });
+        // type 0 = free
+      }
+    }
+    return dict; // an xref stream's own dict doubles as the trailer
+  }
+
+  /**
+   * Scan the whole file for `N G obj` headers. Serves two purposes: repairing files
+   * with wrong xref offsets, and giving prior-revision documents something to read
+   * when their xref is superseded.
+   */
+  _buildScanIndex() {
+    this.scanIndex = new Map();
+    const b = this.bytes;
+    const OBJ = [0x6f, 0x62, 0x6a]; // 'obj'
+    for (let i = 0; i + 2 < b.length; i++) {
+      if (b[i] !== OBJ[0] || b[i + 1] !== OBJ[1] || b[i + 2] !== OBJ[2]) continue;
+      const after = b[i + 3];
+      if (after !== undefined && !(after === 0x20 || after === 0x0a || after === 0x0d ||
+          after === 0x09 || after === 0x3c || after === 0x5b || after === 0x2f ||
+          after === 0x25 || after === 0x28)) continue;
+
+      // Walk backwards over: whitespace, generation digits, whitespace, object digits
+      let p = i - 1;
+      while (p >= 0 && (b[p] === 0x20 || b[p] === 0x0a || b[p] === 0x0d || b[p] === 0x09)) p--;
+      const genEnd = p;
+      while (p >= 0 && b[p] >= 0x30 && b[p] <= 0x39) p--;
+      const genStart = p + 1;
+      if (genStart > genEnd) continue;
+      while (p >= 0 && (b[p] === 0x20 || b[p] === 0x0a || b[p] === 0x0d || b[p] === 0x09)) p--;
+      const numEnd = p;
+      while (p >= 0 && b[p] >= 0x30 && b[p] <= 0x39) p--;
+      const numStart = p + 1;
+      if (numStart > numEnd) continue;
+      if (numEnd - numStart > 9) continue;
+
+      let numS = '';
+      for (let k = numStart; k <= numEnd; k++) numS += String.fromCharCode(b[k]);
+      const num = parseInt(numS, 10);
+      if (!Number.isFinite(num)) continue;
+      // Later definitions win: an incremental update supersedes earlier objects.
+      this.scanIndex.set(num, numStart);
+    }
+  }
+
+  _detectEncryption() {
+    for (const t of this.trailers) {
+      const enc = t.get('Encrypt');
+      if (enc) {
+        this.encrypted = true;
+        try { this.encryptDict = this.resolve(enc); } catch { this.encryptDict = null; }
+        break;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------- objects
+
+  _ascii(pos, n) {
+    let s = '';
+    for (let i = pos; i < Math.min(pos + n, this.bytes.length); i++) s += String.fromCharCode(this.bytes[i]);
+    return s;
+  }
+
+  /** Resolve an indirect reference (possibly chained) to a direct object. */
+  resolve(obj, depth = 0) {
+    if (!(obj instanceof Ref)) return obj;
+    if (depth > 32) return null;
+    return this.resolve(this.getObject(obj.num, obj.gen), depth + 1);
+  }
+
+  getObject(num) {
+    if (this.cache.has(num)) return this.cache.get(num);
+    if (this._resolving.has(num)) return null; // cycle
+    this._resolving.add(num);
+    let value = null;
+    try {
+      const entry = this.xref.get(num);
+      if (entry && entry.type === 'offset') value = this._parseObjectAt(entry.offset, num);
+      else if (entry && entry.type === 'instream') value = this._fromObjectStream(entry.stmNum, entry.idx, num);
+      if (value === null && this.scanIndex && this.scanIndex.has(num)) {
+        value = this._parseObjectAt(this.scanIndex.get(num), num);
+        if (value !== null) this.recovered = true;
+      }
+      if (value === null) value = this._searchObjectStreamsFor(num);
+    } catch (err) {
+      this.warnings.push(`object ${num}: ${err.message}`);
+      value = null;
+    } finally {
+      this._resolving.delete(num);
+    }
+    this.cache.set(num, value);
+    return value;
+  }
+
+  _parseObjectAt(offset, expectNum) {
+    if (!(offset >= 0 && offset < this.bytes.length)) return null;
+    const parser = new Parser(this.bytes, offset, -1, {
+      resolveStreamLength: (ref) => this.resolve(ref),
+    });
+    const t1 = parser.lexer.nextToken();
+    const t2 = parser.lexer.nextToken();
+    const t3 = parser.lexer.nextToken();
+    if (typeof t1 !== 'number' || !(t3 instanceof Command) || t3.op !== 'obj') return null;
+    if (expectNum !== undefined && t1 !== expectNum) return null;
+    const v = parser.parseObject();
+    return v === EOF ? null : v;
+  }
+
+  _getObjectStream(stmNum) {
+    if (this.objStmCache.has(stmNum)) return this.objStmCache.get(stmNum);
+    let parsed = null;
+    try {
+      const stm = this.resolve(new Ref(stmNum, 0));
+      if (stm instanceof StreamObj) {
+        const dec = decodeStream(stm, (v) => this.resolve(v));
+        if (dec.data && dec.data.length) {
+          const n = this.resolve(stm.dict.get('N')) || 0;
+          const first = this.resolve(stm.dict.get('First')) || 0;
+          const headParser = new Parser(dec.data, 0, first);
+          const pairs = [];
+          for (let i = 0; i < n; i++) {
+            const objNum = headParser.lexer.nextToken();
+            const off = headParser.lexer.nextToken();
+            if (typeof objNum !== 'number' || typeof off !== 'number') break;
+            pairs.push([objNum, off]);
+          }
+          parsed = { data: dec.data, first, pairs };
+        }
+      }
+    } catch (err) {
+      this.warnings.push(`object stream ${stmNum}: ${err.message}`);
+    }
+    this.objStmCache.set(stmNum, parsed);
+    return parsed;
+  }
+
+  _fromObjectStream(stmNum, idx, wantNum) {
+    const os = this._getObjectStream(stmNum);
+    if (!os) return null;
+    let entry = os.pairs[idx];
+    if (!entry || (wantNum !== undefined && entry[0] !== wantNum)) {
+      entry = os.pairs.find((p) => p[0] === wantNum);
+    }
+    if (!entry) return null;
+    const p = new Parser(os.data, os.first + entry[1]);
+    const v = p.parseObject();
+    return v === EOF ? null : v;
+  }
+
+  /** Last resort: some files reference objects only reachable via object streams. */
+  _searchObjectStreamsFor(num) {
+    if (!this.scanIndex) return null;
+    if (!this._objStmNums) {
+      this._objStmNums = [];
+      for (const [n, off] of this.scanIndex) {
+        const probe = this._ascii(off, 400);
+        if (probe.includes('/ObjStm')) this._objStmNums.push(n);
+      }
+    }
+    for (const stmNum of this._objStmNums) {
+      const os = this._getObjectStream(stmNum);
+      if (!os) continue;
+      const hit = os.pairs.findIndex((p) => p[0] === num);
+      if (hit >= 0) return this._fromObjectStream(stmNum, hit, num);
+    }
+    return null;
+  }
+
+  /** Convenience: resolve a dictionary key in one step. */
+  get(dict, key) {
+    if (!(dict instanceof Dict) && !(dict instanceof StreamObj)) return undefined;
+    const d = dict instanceof StreamObj ? dict.dict : dict;
+    return this.resolve(d.get(key));
+  }
+
+  get trailer() { return this.trailers[0] || null; }
+
+  getCatalog() {
+    for (const t of this.trailers) {
+      const root = this.resolve(t.get('Root'));
+      if (root instanceof Dict && root.has('Pages')) return root;
+      if (root instanceof Dict) return root;
+    }
+    // Repair path: find any object whose /Type is /Catalog
+    if (this.scanIndex) {
+      for (const [num, off] of this.scanIndex) {
+        const probe = this._ascii(off, 300);
+        if (probe.includes('/Catalog')) {
+          const o = this.getObject(num);
+          if (o instanceof Dict) return o;
+        }
+      }
+    }
+    return null;
+  }
+
+  getInfo() {
+    for (const t of this.trailers) {
+      const info = this.resolve(t.get('Info'));
+      if (info instanceof Dict) return info;
+    }
+    return null;
+  }
+
+  /** Flattened page list with inherited attributes applied. */
+  getPages() {
+    if (this._pages) return this._pages;
+    const pages = [];
+    const cat = this.getCatalog();
+    const rootPages = cat ? this.resolve(cat.get('Pages')) : null;
+    const INHERITED = ['Resources', 'MediaBox', 'CropBox', 'Rotate'];
+
+    const walk = (node, inherited, depth, seen) => {
+      if (!(node instanceof Dict) || depth > 64 || pages.length > 10000) return;
+      const inh = { ...inherited };
+      for (const k of INHERITED) if (node.has(k)) inh[k] = node.get(k);
+
+      const type = this.resolve(node.get('Type'));
+      const kids = this.resolve(node.get('Kids'));
+      if (Array.isArray(kids) && (!(type instanceof Name) || type.name !== 'Page')) {
+        for (const kidRef of kids) {
+          const key = kidRef instanceof Ref ? kidRef.key : null;
+          if (key && seen.has(key)) continue;
+          if (key) seen.add(key);
+          walk(this.resolve(kidRef), inh, depth + 1, seen);
+        }
+        return;
+      }
+      for (const k of INHERITED) if (!node.has(k) && inh[k] !== undefined) node.set(k, inh[k]);
+      pages.push(node);
+    };
+
+    if (rootPages) walk(rootPages, {}, 0, new Set());
+    if (pages.length === 0 && this.scanIndex) {
+      // Repair path: collect anything that declares /Type /Page
+      for (const [num, off] of this.scanIndex) {
+        const probe = this._ascii(off, 400);
+        if (/\/Type\s*\/Page[^s]/.test(probe)) {
+          const o = this.getObject(num);
+          if (o instanceof Dict) pages.push(o);
+        }
+      }
+      if (pages.length) this.warnings.push('page tree unreadable; pages recovered by scanning');
+    }
+    this._pages = pages;
+    return pages;
+  }
+
+  /** Concatenated, decoded content stream bytes for a page. */
+  getPageContent(page) {
+    const contents = this.resolve(page.get('Contents'));
+    const parts = [];
+    const push = (obj) => {
+      const s = this.resolve(obj);
+      if (s instanceof StreamObj) {
+        const dec = decodeStream(s, (v) => this.resolve(v));
+        if (dec.data && dec.data.length) parts.push(dec.data);
+      }
+    };
+    if (Array.isArray(contents)) contents.forEach(push);
+    else push(contents);
+
+    if (parts.length === 0) return new Uint8Array(0);
+    if (parts.length === 1) return parts[0];
+    let total = 0;
+    for (const p of parts) total += p.length + 1;
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; out[o++] = 0x0a; }
+    return out;
+  }
+
+  // ----------------------------------------------------------- revisions
+
+  /**
+   * Split the file into incremental-update generations.
+   *
+   * Every `%%EOF` marks the end of a revision; because updates are appended, the
+   * bytes from 0 to that marker are a complete, loadable PDF of that generation.
+   */
+  getRevisions() {
+    if (this._revisions) return this._revisions;
+    const marks = [];
+    let from = 0;
+    for (;;) {
+      const idx = indexOfBytes(this.bytes, '%%EOF', from);
+      if (idx < 0) break;
+      marks.push(idx + 5);
+      from = idx + 5;
+    }
+    // A trailing %%EOF at (near) end-of-file is the current revision, not a prior one.
+    const revisions = marks.map((end, i) => ({
+      index: i,
+      endOffset: end,
+      isFinal: i === marks.length - 1,
+      bytes: this.bytes.subarray(0, end),
+    }));
+    this._revisions = revisions;
+    return revisions;
+  }
+
+  /** How many *prior* generations exist (0 for a normally-saved file). */
+  get priorRevisionCount() {
+    return Math.max(0, this.getRevisions().length - 1);
+  }
+}
+
+module.exports = { PDFDocument };
+
+};
+
+__mod["content"] = function (module, exports) {
+/**
+ * Content-stream interpreter.
+ *
+ * Walks a page's operator stream maintaining the graphics and text state, and emits
+ * two things the leak checks need: positioned text runs (with render mode and fill
+ * colour) and filled rectangles (with colour and opacity). Everything else about
+ * rendering is deliberately ignored -- Peelback never draws a pixel.
+ */
+
+'use strict';
+
+const { Name, Ref, PDFString, Dict, StreamObj, Command, Lexer, EOF } = __req("lexer");
+const { decodeStream } = __req("filters");
+const { stdWidths } = __req("stdfonts");
+
+// ---------------------------------------------------------------- matrices
+
+function mul(a, b) {
+  // [a b 0; c d 0; e f 1] row-vector convention, as PDF uses.
+  return [
+    a[0] * b[0] + a[1] * b[2],
+    a[0] * b[1] + a[1] * b[3],
+    a[2] * b[0] + a[3] * b[2],
+    a[2] * b[1] + a[3] * b[3],
+    a[4] * b[0] + a[5] * b[2] + b[4],
+    a[4] * b[1] + a[5] * b[3] + b[5],
+  ];
+}
+function apply(m, x, y) {
+  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+}
+const IDENTITY = [1, 0, 0, 1, 0, 0];
+
+// ------------------------------------------------------------------ colour
+
+/**
+ * Reduce a named colour space to the family we need for luminance.
+ *
+ * The important case is Separation and DeviceN: those components are *ink amounts*,
+ * so a tint of 1.0 is solid ink (dark) and 0.0 is bare paper (light) -- the exact
+ * inverse of DeviceGray. Print-oriented workflows draw redaction boxes in a spot
+ * black separation, and reading that as white would make a real redaction invisible
+ * to the covered-text check.
+ */
+function resolveColorSpace(doc, resDict, name) {
+  if (name === 'DeviceGray' || name === 'G') return 'DeviceGray';
+  if (name === 'DeviceRGB' || name === 'RGB') return 'DeviceRGB';
+  if (name === 'DeviceCMYK' || name === 'CMYK') return 'DeviceCMYK';
+  if (name === 'Pattern') return 'Unknown';
+
+  let cs = null;
+  try {
+    const spaces = doc.get(resDict, 'ColorSpace');
+    if (spaces instanceof Dict) cs = doc.resolve(spaces.get(name));
+  } catch { /* unresolvable resource */ }
+  if (!cs) return 'Unknown';
+
+  if (cs instanceof Name) return resolveColorSpace(doc, null, cs.name);
+  if (!Array.isArray(cs) || !cs.length) return 'Unknown';
+
+  const head = doc.resolve(cs[0]);
+  const family = head instanceof Name ? head.name : '';
+  switch (family) {
+    case 'Separation':
+    case 'DeviceN':
+      return 'Tint';
+    case 'CalGray':
+      return 'DeviceGray';
+    case 'CalRGB':
+      return 'DeviceRGB';
+    case 'Lab':
+      return 'Lab';
+    case 'ICCBased': {
+      const stream = doc.resolve(cs[1]);
+      const n = stream && stream.dict ? doc.resolve(stream.dict.get('N')) : null;
+      if (n === 1) return 'DeviceGray';
+      if (n === 3) return 'DeviceRGB';
+      if (n === 4) return 'DeviceCMYK';
+      return 'Unknown';
+    }
+    case 'Indexed':
+    case 'Pattern':
+    default:
+      return 'Unknown';
+  }
+}
+
+/** Normalise a colour operand list to greyscale luminance in [0,1], or null if unknown. */
+function toLuminance(comps, family) {
+  if (!comps || !comps.length) return null;
+  const n = comps.map((c) => (typeof c === 'number' ? c : 0));
+
+  if (family === 'Tint') {
+    // Ink coverage: take the heaviest component, since any full-tint channel is dark.
+    return 1 - Math.min(1, Math.max(0, Math.max(...n)));
+  }
+  if (family === 'Lab') return Math.min(1, Math.max(0, n[0] / 100));
+
+  if (family === 'DeviceCMYK' || (family !== 'DeviceRGB' && family !== 'DeviceGray' && n.length === 4)) {
+    const [c, m, y, k] = n;
+    const r = 1 - Math.min(1, c + k);
+    const g = 1 - Math.min(1, m + k);
+    const b = 1 - Math.min(1, y + k);
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+  }
+  if (family === 'DeviceRGB' || n.length === 3) {
+    return 0.299 * n[0] + 0.587 * n[1] + 0.114 * n[2];
+  }
+  if (n.length === 1) return Math.min(1, Math.max(0, n[0]));
+  return null;
+}
+
+// -------------------------------------------------------------- font model
+
+const STD_WIDTH_DEFAULT = 0.5;
+
+function parseToUnicode(bytes) {
+  // Minimal CMap reader: enough for bfchar/bfrange, which is all ToUnicode uses.
+  const map = new Map();
+  const lex = new Lexer(bytes, 0);
+  const stack = [];
+  // A bfchar destination is UTF-16BE: pairs of bytes, possibly a surrogate pair for
+  // one astral character. A single stray byte is a malformed-but-common case.
+  const hexToStr = (s) => {
+    const b = s.bytes;
+    if (b.length === 1) return String.fromCharCode(b[0]);
+    let out = '';
+    for (let i = 0; i + 1 < b.length; i += 2) out += String.fromCharCode((b[i] << 8) | b[i + 1]);
+    return out;
+  };
+  const hexToInt = (s) => {
+    let v = 0;
+    for (let i = 0; i < s.bytes.length; i++) v = (v << 8) | s.bytes[i];
+    return v >>> 0;
+  };
+
+  for (let guard = 0; guard < 500000; guard++) {
+    const t = lex.nextToken();
+    if (t === EOF) break;
+    if (t instanceof Command) {
+      if (t.op === 'endbfchar') {
+        for (let i = 0; i + 1 < stack.length; i += 2) {
+          const src = stack[i], dst = stack[i + 1];
+          if (src instanceof PDFString && dst instanceof PDFString) {
+            map.set(hexToInt(src), hexToStr(dst));
+          }
+        }
+        stack.length = 0;
+      } else if (t.op === 'endbfrange') {
+        for (let i = 0; i + 2 < stack.length; i += 3) {
+          const lo = stack[i], hi = stack[i + 1], dst = stack[i + 2];
+          if (!(lo instanceof PDFString) || !(hi instanceof PDFString)) continue;
+          const a = hexToInt(lo), b = hexToInt(hi);
+          if (b - a > 65535) continue;
+          if (dst instanceof PDFString) {
+            const base = hexToStr(dst);
+            const baseCode = base.charCodeAt(base.length - 1) || 0;
+            for (let c = a; c <= b; c++) {
+              map.set(c, base.slice(0, -1) + String.fromCharCode(baseCode + (c - a)));
+            }
+          } else if (Array.isArray(dst)) {
+            for (let c = a; c <= b && c - a < dst.length; c++) {
+              const d = dst[c - a];
+              if (d instanceof PDFString) map.set(c, hexToStr(d));
+            }
+          }
+        }
+        stack.length = 0;
+      } else if (t.op === 'beginbfchar' || t.op === 'beginbfrange') {
+        stack.length = 0;
+      } else if (t.op === '[') {
+        // collect array of hex strings
+        const arr = [];
+        for (let g2 = 0; g2 < 70000; g2++) {
+          const t2 = lex.nextToken();
+          if (t2 === EOF) break;
+          if (t2 instanceof Command && t2.op === ']') break;
+          arr.push(t2);
+        }
+        stack.push(arr);
+      }
+      continue;
+    }
+    stack.push(t);
+    if (stack.length > 3000) stack.splice(0, 1500);
+  }
+  return map;
+}
+
+function buildFont(doc, fontDict) {
+  const font = {
+    widths: new Map(),
+    defaultWidth: STD_WIDTH_DEFAULT,
+    twoByte: false,
+    toUnicode: null,
+    name: null,
+    widthsKnown: false,
+  };
+  if (!(fontDict instanceof Dict)) return font;
+
+  const base = doc.resolve(fontDict.get('BaseFont'));
+  if (base instanceof Name) {
+    font.name = base.name;
+    if (/Courier|Mono/i.test(base.name)) font.defaultWidth = 0.6;
+  }
+
+  const subtype = doc.resolve(fontDict.get('Subtype'));
+  const stName = subtype instanceof Name ? subtype.name : '';
+
+  const enc = doc.resolve(fontDict.get('Encoding'));
+  if (enc instanceof Name && /Identity-[HV]/.test(enc.name)) font.twoByte = true;
+  if (stName === 'Type0') font.twoByte = true;
+
+  const tu = doc.resolve(fontDict.get('ToUnicode'));
+  if (tu instanceof StreamObj) {
+    try {
+      const dec = decodeStream(tu, (v) => doc.resolve(v));
+      if (dec.data && dec.data.length) font.toUnicode = parseToUnicode(dec.data);
+    } catch { /* ToUnicode is a nicety, not a requirement */ }
+  }
+
+  if (stName === 'Type0') {
+    const desc = doc.resolve(fontDict.get('DescendantFonts'));
+    const d0 = Array.isArray(desc) ? doc.resolve(desc[0]) : null;
+    if (d0 instanceof Dict) {
+      const dw = doc.resolve(d0.get('DW'));
+      font.defaultWidth = typeof dw === 'number' ? dw / 1000 : 1.0;
+      const w = doc.resolve(d0.get('W'));
+      if (Array.isArray(w)) {
+        font.widthsKnown = true;
+        for (let i = 0; i < w.length; ) {
+          const first = doc.resolve(w[i]);
+          const second = doc.resolve(w[i + 1]);
+          if (Array.isArray(second)) {
+            for (let k = 0; k < second.length; k++) {
+              const wv = doc.resolve(second[k]);
+              if (typeof wv === 'number') font.widths.set(first + k, wv / 1000);
+            }
+            i += 2;
+          } else {
+            const wv = doc.resolve(w[i + 2]);
+            if (typeof second === 'number' && typeof wv === 'number') {
+              const span = Math.min(second - first, 65535);
+              for (let c = 0; c <= span; c++) font.widths.set(first + c, wv / 1000);
+            }
+            i += 3;
+          }
+        }
+      }
+    }
+    return font;
+  }
+
+  const firstChar = doc.resolve(fontDict.get('FirstChar'));
+  const widths = doc.resolve(fontDict.get('Widths'));
+  if (Array.isArray(widths) && typeof firstChar === 'number' && widths.length) {
+    font.widthsKnown = true;
+    for (let i = 0; i < widths.length; i++) {
+      const wv = doc.resolve(widths[i]);
+      if (typeof wv === 'number') font.widths.set(firstChar + i, wv / 1000);
+    }
+  } else {
+    // Standard-14 fonts are permitted to omit /Widths because every reader knows
+    // their metrics. Use the real AFM numbers rather than guessing.
+    const table = stdWidths(font.name);
+    if (table) {
+      font.widthsKnown = true;
+      for (let i = 0; i < table.length; i++) font.widths.set(32 + i, table[i] / 1000);
+      const sum = table.reduce((a, b) => a + b, 0);
+      font.defaultWidth = sum / table.length / 1000;
+    }
+  }
+  const fd = doc.resolve(fontDict.get('FontDescriptor'));
+  if (fd instanceof Dict) {
+    const mw = doc.resolve(fd.get('MissingWidth'));
+    if (typeof mw === 'number' && mw > 0) font.defaultWidth = mw / 1000;
+  }
+  return font;
+}
+
+function decodeCodes(font, bytes) {
+  const codes = [];
+  if (font.twoByte) {
+    for (let i = 0; i + 1 < bytes.length; i += 2) codes.push((bytes[i] << 8) | bytes[i + 1]);
+    if (bytes.length % 2) codes.push(bytes[bytes.length - 1]);
+  } else {
+    for (let i = 0; i < bytes.length; i++) codes.push(bytes[i]);
+  }
+  return codes;
+}
+
+function codeToChar(font, code) {
+  if (font.toUnicode) {
+    const s = font.toUnicode.get(code);
+    if (s !== undefined) return s;
+  }
+  if (font.twoByte) return code >= 32 && code < 0xd800 ? String.fromCharCode(code) : '';
+  // WinAnsi/Standard encodings agree with Latin-1 across the printable range.
+  if (code >= 32 && code !== 127) return String.fromCharCode(code);
+  return '';
+}
+
+// ------------------------------------------------------------ interpreter
+
+const MAX_OPS = 400000;
+const MAX_TEXT_RUNS = 60000;
+const MAX_RECTS = 40000;
+
+/**
+ * @returns {{textRuns: Array, rects: Array, ops: number, truncated: boolean,
+ *            hasImages: boolean, usedFallbackWidths: boolean}}
+ */
+function interpretContent(doc, contentBytes, resources, initialCTM) {
+  const textRuns = [];
+  const rects = [];
+  let opCount = 0;
+  let truncated = false;
+  let hasImages = false;
+  let usedFallbackWidths = false;
+  // Monotonic paint counter. Draw order decides whether a rectangle is a background
+  // (drawn before the text) or a cover (drawn after it) -- the whole covered-text
+  // check hinges on this distinction.
+  let seq = 0;
+
+  const fontCache = new Map();
+
+  function getFont(resDict, nameStr) {
+    const key = (resDict && resDict.__id ? resDict.__id : 'r') + '/' + nameStr;
+    if (fontCache.has(key)) return fontCache.get(key);
+    let f = null;
+    const fonts = doc.get(resDict, 'Font');
+    if (fonts instanceof Dict) f = buildFont(doc, doc.resolve(fonts.get(nameStr)));
+    if (!f) f = buildFont(doc, null);
+    if (!f.widthsKnown) usedFallbackWidths = true;
+    fontCache.set(key, f);
+    return f;
+  }
+
+  function run(bytes, resDict, ctm, depth, formsSeen) {
+    if (depth > 12) return;
+    const lex = new Lexer(bytes, 0);
+    const stack = [];
+
+    // Graphics state
+    let gs = {
+      ctm: ctm.slice(),
+      fillLum: 0, fillFamily: 'DeviceGray', fillComps: [0],
+      fillAlpha: 1,
+      strokeLum: 0,
+    };
+    const gsStack = [];
+
+    // Text state (persists across BT/ET for Tf, Tr etc. per spec)
+    let font = null;
+    let fontSize = 0;
+    let charSpacing = 0, wordSpacing = 0, hScale = 1, leading = 0, rise = 0, renderMode = 0;
+    let tm = IDENTITY.slice(), tlm = IDENTITY.slice();
+
+    let pendingPath = [];
+
+    const showText = (strBytes) => {
+      if (textRuns.length >= MAX_TEXT_RUNS) { truncated = true; return; }
+      if (!font) font = buildFont(doc, null);
+      const codes = decodeCodes(font, strBytes);
+      let text = '';
+      let advance = 0;
+      for (const code of codes) {
+        const w = font.widths.has(code) ? font.widths.get(code) : font.defaultWidth;
+        text += codeToChar(font, code);
+        let a = w * fontSize + charSpacing;
+        if (!font.twoByte && code === 32) a += wordSpacing;
+        advance += a * hScale;
+      }
+      if (text.length === 0 && advance === 0) return;
+
+      const trm = mul([fontSize * hScale, 0, 0, fontSize, 0, rise], mul(tm, gs.ctm));
+      const [x0, y0] = apply(mul(tm, gs.ctm), 0, rise);
+      const [x1] = apply(mul(tm, gs.ctm), advance, rise);
+
+      // Approximate glyph box: baseline to ascender, with a small descender allowance.
+      const scaleY = Math.hypot(trm[2], trm[3]) || Math.abs(fontSize) || 1;
+      const height = scaleY;
+      const width = Math.abs(x1 - x0) || Math.abs(advance * (Math.hypot(trm[0], trm[1]) / (fontSize || 1)));
+
+      if (text.trim().length > 0) {
+        textRuns.push({
+          seq: seq++,
+          text,
+          x: Math.min(x0, x1),
+          y: y0 - height * 0.2,
+          w: width,
+          h: height * 1.05,
+          renderMode,
+          fillLum: gs.fillLum,
+          fillAlpha: gs.fillAlpha,
+          fontName: font.name,
+          fontSize: Math.abs(scaleY),
+          widthsKnown: font.widthsKnown,
+        });
+      }
+      // Advance the text matrix
+      tm = mul([1, 0, 0, 1, advance, 0], tm);
+    };
+
+    for (;;) {
+      if (++opCount > MAX_OPS) { truncated = true; return; }
+      const t = lex.nextToken();
+      if (t === EOF) break;
+
+      if (!(t instanceof Command)) { stack.push(t); if (stack.length > 64) stack.shift(); continue; }
+      const op = t.op;
+
+      // Inline images: skip the binary payload wholesale.
+      if (op === 'BI') {
+        hasImages = true;
+        const eiAt = findEI(bytes, lex.pos);
+        lex.pos = eiAt < 0 ? bytes.length : eiAt + 2;
+        stack.length = 0;
+        continue;
+      }
+      if (op === '[') {
+        const arr = [];
+        for (let g = 0; g < 20000; g++) {
+          const t2 = lex.nextToken();
+          if (t2 === EOF) break;
+          if (t2 instanceof Command && t2.op === ']') break;
+          arr.push(t2);
+        }
+        stack.push(arr);
+        continue;
+      }
+      if (op === '<<') {
+        // Inline dictionary operand (e.g. for BDC). Consume to matching '>>'.
+        for (let g = 0; g < 20000; g++) {
+          const t2 = lex.nextToken();
+          if (t2 === EOF) break;
+          if (t2 instanceof Command && t2.op === '>>') break;
+        }
+        stack.push(new Dict());
+        continue;
+      }
+
+      const num = (i) => {
+        const v = stack[stack.length - i];
+        return typeof v === 'number' ? v : 0;
+      };
+
+      switch (op) {
+        case 'q': gsStack.push({ ...gs, ctm: gs.ctm.slice(), fillComps: gs.fillComps.slice() }); break;
+        case 'Q': if (gsStack.length) gs = gsStack.pop(); break;
+        case 'cm': gs.ctm = mul([num(6), num(5), num(4), num(3), num(2), num(1)], gs.ctm); break;
+
+        case 'gs': {
+          // ExtGState may carry fill alpha, which decides whether a rectangle hides anything.
+          const egs = doc.get(resDict, 'ExtGState');
+          const key = stack[stack.length - 1];
+          if (egs instanceof Dict && key instanceof Name) {
+            const g = doc.resolve(egs.get(key.name));
+            if (g instanceof Dict) {
+              const ca = doc.resolve(g.get('ca'));
+              if (typeof ca === 'number') gs.fillAlpha = ca;
+            }
+          }
+          break;
+        }
+
+        // Colour: fill
+        case 'g': gs.fillFamily = 'DeviceGray'; gs.fillComps = [num(1)]; gs.fillLum = num(1); break;
+        case 'rg': gs.fillFamily = 'DeviceRGB'; gs.fillComps = [num(3), num(2), num(1)];
+          gs.fillLum = toLuminance(gs.fillComps, 'DeviceRGB'); break;
+        case 'k': gs.fillFamily = 'DeviceCMYK'; gs.fillComps = [num(4), num(3), num(2), num(1)];
+          gs.fillLum = toLuminance(gs.fillComps, 'DeviceCMYK'); break;
+        case 'cs': {
+          const n = stack[stack.length - 1];
+          gs.fillFamily = n instanceof Name ? resolveColorSpace(doc, resDict, n.name) : 'Unknown';
+          gs.fillComps = [0];
+          // Separation/DeviceN measure INK, so tint 0 is blank paper, not black.
+          gs.fillLum = gs.fillFamily === 'Tint' ? 1 : 0;
+          break;
+        }
+        case 'sc': case 'scn': {
+          const comps = [];
+          for (let i = 0; i < stack.length; i++) if (typeof stack[i] === 'number') comps.push(stack[i]);
+          if (!comps.length) break; // e.g. `/P0 scn` for a pattern fill
+          const lum = toLuminance(comps, gs.fillFamily);
+          if (lum !== null) gs.fillLum = lum;
+          gs.fillComps = comps;
+          break;
+        }
+        case 'G': gs.strokeLum = num(1); break;
+        case 'RG': gs.strokeLum = toLuminance([num(3), num(2), num(1)], 'DeviceRGB'); break;
+        case 'K': gs.strokeLum = toLuminance([num(4), num(3), num(2), num(1)], 'DeviceCMYK'); break;
+
+        // Path construction
+        case 're': {
+          const x = num(4), y = num(3), w = num(2), h = num(1);
+          pendingPath.push({ x, y, w, h });
+          break;
+        }
+        case 'm': case 'l': case 'c': case 'v': case 'y': case 'h':
+          // Non-rectangular paths are not tracked; a redaction drawn as a polygon is
+          // reported by the generic "text with no visible contrast" heuristics instead.
+          break;
+
+        // Path painting
+        case 'f': case 'F': case 'f*': case 'b': case 'b*': case 'B': case 'B*': {
+          for (const r of pendingPath) {
+            if (rects.length >= MAX_RECTS) { truncated = true; break; }
+            const c0 = apply(gs.ctm, r.x, r.y);
+            const c1 = apply(gs.ctm, r.x + r.w, r.y + r.h);
+            const x = Math.min(c0[0], c1[0]);
+            const y = Math.min(c0[1], c1[1]);
+            const w = Math.abs(c1[0] - c0[0]);
+            const h = Math.abs(c1[1] - c0[1]);
+            rects.push({
+              seq: seq++, x, y, w, h,
+              lum: gs.fillLum === null ? 0 : gs.fillLum,
+              alpha: gs.fillAlpha,
+            });
+          }
+          pendingPath = [];
+          break;
+        }
+        case 'S': case 's': case 'n': pendingPath = []; break;
+        case 'W': case 'W*': break; // clipping is not modelled
+
+        // Text
+        case 'BT': tm = IDENTITY.slice(); tlm = IDENTITY.slice(); break;
+        case 'ET': break;
+        case 'Tf': {
+          fontSize = num(1);
+          const n = stack[stack.length - 2];
+          if (n instanceof Name) font = getFont(resDict, n.name);
+          break;
+        }
+        case 'Td': tlm = mul([1, 0, 0, 1, num(2), num(1)], tlm); tm = tlm.slice(); break;
+        case 'TD': leading = -num(1); tlm = mul([1, 0, 0, 1, num(2), num(1)], tlm); tm = tlm.slice(); break;
+        case 'Tm': tlm = [num(6), num(5), num(4), num(3), num(2), num(1)]; tm = tlm.slice(); break;
+        case 'T*': tlm = mul([1, 0, 0, 1, 0, -leading], tlm); tm = tlm.slice(); break;
+        case 'TL': leading = num(1); break;
+        case 'Tc': charSpacing = num(1); break;
+        case 'Tw': wordSpacing = num(1); break;
+        case 'Tz': hScale = num(1) / 100; break;
+        case 'Ts': rise = num(1); break;
+        case 'Tr': renderMode = num(1); break;
+
+        case 'Tj': {
+          const s = stack[stack.length - 1];
+          if (s instanceof PDFString) showText(s.bytes);
+          break;
+        }
+        case "'": {
+          tlm = mul([1, 0, 0, 1, 0, -leading], tlm); tm = tlm.slice();
+          const s = stack[stack.length - 1];
+          if (s instanceof PDFString) showText(s.bytes);
+          break;
+        }
+        case '"': {
+          wordSpacing = num(3); charSpacing = num(2);
+          tlm = mul([1, 0, 0, 1, 0, -leading], tlm); tm = tlm.slice();
+          const s = stack[stack.length - 1];
+          if (s instanceof PDFString) showText(s.bytes);
+          break;
+        }
+        case 'TJ': {
+          const arr = stack[stack.length - 1];
+          if (Array.isArray(arr)) {
+            for (const el of arr) {
+              if (el instanceof PDFString) showText(el.bytes);
+              else if (typeof el === 'number') {
+                const adj = (-el / 1000) * fontSize * hScale;
+                tm = mul([1, 0, 0, 1, adj, 0], tm);
+              }
+            }
+          }
+          break;
+        }
+
+        case 'Do': {
+          const n = stack[stack.length - 1];
+          const xobjs = doc.get(resDict, 'XObject');
+          if (n instanceof Name && xobjs instanceof Dict) {
+            const ref = xobjs.get(n.name);
+            const refKey = ref instanceof Ref ? ref.key : 'x' + n.name;
+            const xo = doc.resolve(ref);
+            if (xo instanceof StreamObj) {
+              const st = doc.resolve(xo.dict.get('Subtype'));
+              const stn = st instanceof Name ? st.name : '';
+              if (stn === 'Image') {
+                hasImages = true;
+              } else if (stn === 'Form' && !formsSeen.has(refKey)) {
+                formsSeen.add(refKey);
+                try {
+                  const dec = decodeStream(xo, (v) => doc.resolve(v));
+                  if (dec.data && dec.data.length) {
+                    const mtx = doc.resolve(xo.dict.get('Matrix'));
+                    let sub = gs.ctm;
+                    if (Array.isArray(mtx) && mtx.length === 6) {
+                      sub = mul(mtx.map((v) => (typeof v === 'number' ? v : 0)), gs.ctm);
+                    }
+                    const subRes = doc.resolve(xo.dict.get('Resources')) || resDict;
+                    run(dec.data, subRes, sub, depth + 1, formsSeen);
+                  }
+                } catch { /* a broken form XObject must not abort the page */ }
+                formsSeen.delete(refKey);
+              }
+            }
+          }
+          break;
+        }
+        default: break;
+      }
+      stack.length = 0;
+    }
+  }
+
+  try {
+    run(contentBytes, resources, initialCTM || IDENTITY, 0, new Set());
+  } catch (err) {
+    truncated = true;
+  }
+  return { textRuns, rects, ops: opCount, truncated, hasImages, usedFallbackWidths };
+}
+
+function findEI(bytes, from) {
+  // 'EI' delimited by whitespace on both sides, to avoid matching binary noise.
+  for (let i = from; i + 1 < bytes.length; i++) {
+    if (bytes[i] !== 0x45 || bytes[i + 1] !== 0x49) continue;
+    const before = bytes[i - 1];
+    const after = bytes[i + 2];
+    const wsBefore = before === 0x20 || before === 0x0a || before === 0x0d || before === 0x09;
+    const wsAfter = after === undefined || after === 0x20 || after === 0x0a ||
+                    after === 0x0d || after === 0x09 || after === 0x2f || after === 0x5b;
+    if (wsBefore && wsAfter) return i;
+  }
+  return -1;
+}
+
+module.exports = { interpretContent, mul, apply, IDENTITY, buildFont, parseToUnicode, toLuminance };
+
+};
+
+__mod["checks/text"] = function (module, exports) {
+/**
+ * Text-layer leak checks: content that exists in the file but that a reader
+ * cannot see -- because something was drawn over it, because it was painted
+ * invisibly, or because it sits outside the visible page area.
+ */
+
+'use strict';
+
+const { Name, Dict } = __req("lexer");
+
+const MIN_COVER_FRACTION = 0.6;   // how much of a glyph box must sit under a rect
+const MIN_CONTRAST = 0.30;        // luminance gap below which text is unreadable
+const OPAQUE_ALPHA = 0.85;
+
+function rectOf(arr) {
+  if (!Array.isArray(arr) || arr.length < 4) return null;
+  const n = arr.map((v) => (typeof v === 'number' ? v : NaN));
+  if (n.some((v) => !Number.isFinite(v))) return null;
+  const x0 = Math.min(n[0], n[2]), x1 = Math.max(n[0], n[2]);
+  const y0 = Math.min(n[1], n[3]), y1 = Math.max(n[1], n[3]);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function pageBoxes(doc, page) {
+  const media = rectOf(doc.get(page, 'MediaBox')) || { x: 0, y: 0, w: 612, h: 792 };
+  const cropRaw = rectOf(doc.get(page, 'CropBox'));
+  // Per spec the crop box is intersected with the media box.
+  let crop = cropRaw ? {
+    x: Math.max(cropRaw.x, media.x),
+    y: Math.max(cropRaw.y, media.y),
+    x1: Math.min(cropRaw.x + cropRaw.w, media.x + media.w),
+    y1: Math.min(cropRaw.y + cropRaw.h, media.y + media.h),
+  } : null;
+  if (crop) crop = { x: crop.x, y: crop.y, w: crop.x1 - crop.x, h: crop.y1 - crop.y };
+  return { media, crop: crop && crop.w > 0 && crop.h > 0 ? crop : null, cropDeclared: !!cropRaw };
+}
+
+function intersectArea(a, b) {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.w, b.x + b.w);
+  const y1 = Math.min(a.y + a.h, b.y + b.h);
+  if (x1 <= x || y1 <= y) return 0;
+  return (x1 - x) * (y1 - y);
+}
+
+function tidy(s, max = 240) {
+  const t = s.replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max) + '…' : t;
+}
+
+/**
+ * Merge adjacent runs that were hidden by the same rectangle into readable phrases.
+ *
+ * Rows are quantised before sorting. Comparing raw y with a tolerance produces a
+ * non-transitive comparator (a≈b, b≈c, but a≉c), which is undefined behaviour for
+ * Array.sort and can silently scramble the recovered text.
+ */
+function mergeRuns(runs) {
+  const ROW = 2.5;
+  const sorted = runs
+    .slice()
+    .sort((a, b) => {
+      const ra = Math.round(a.y / ROW);
+      const rb = Math.round(b.y / ROW);
+      if (ra !== rb) return rb - ra; // top of page first
+      return a.x - b.x;
+    });
+  const out = [];
+  let cur = null;
+  for (const r of sorted) {
+    if (cur && Math.abs(r.y - cur.y) <= 2 && r.x - (cur.x + cur.w) < Math.max(6, cur.h * 0.8)) {
+      const gap = r.x - (cur.x + cur.w) > cur.h * 0.18 ? ' ' : '';
+      cur.text += gap + r.text;
+      cur.w = r.x + r.w - cur.x;
+    } else {
+      if (cur) out.push(cur);
+      cur = { ...r };
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+function checkCoveredText(ctx) {
+  const findings = [];
+  for (const pg of ctx.pages) {
+    const covers = pg.rects.filter((r) => r.alpha >= OPAQUE_ALPHA && r.w > 1 && r.h > 1);
+    if (!covers.length || !pg.textRuns.length) continue;
+
+    const hidden = [];
+    for (const run of pg.textRuns) {
+      if (run.renderMode === 3 || run.renderMode === 7) continue; // handled by the invisible-text check
+      const area = Math.max(run.w * run.h, 1e-6);
+      for (const rect of covers) {
+        if (rect.seq < run.seq) continue;            // drawn before the text: it is a background
+        const frac = intersectArea(run, rect) / area;
+        if (frac < MIN_COVER_FRACTION) continue;
+        const textLum = run.fillLum === null || run.fillLum === undefined ? 0 : run.fillLum;
+        if (Math.abs(rect.lum - textLum) >= MIN_CONTRAST) continue; // still legible on top
+        hidden.push({ ...run, rect });
+        break;
+      }
+    }
+    if (!hidden.length) continue;
+
+    const merged = mergeRuns(hidden);
+    const phrases = merged.map((m) => tidy(m.text)).filter((s) => s.length > 0);
+    if (!phrases.length) continue;
+
+    findings.push({
+      id: 'covered-text',
+      severity: 'critical',
+      title: 'Text is still readable underneath a filled shape',
+      page: pg.number,
+      count: phrases.length,
+      detail:
+        'Text remains in the page content stream beneath an opaque shape of the same colour. ' +
+        'It is not visible on screen, but anyone can recover it by selecting and copying the ' +
+        'page, or by running a text-extraction tool. This is the classic redaction failure.',
+      evidence: phrases.slice(0, 40),
+      truncatedEvidence: phrases.length > 40,
+    });
+  }
+  return findings;
+}
+
+function checkInvisibleText(ctx) {
+  const findings = [];
+  for (const pg of ctx.pages) {
+    const invisible = [];
+    const whiteOnWhite = [];
+
+    for (const run of pg.textRuns) {
+      if (run.renderMode === 3 || run.renderMode === 7) { invisible.push(run); continue; }
+      const lum = run.fillLum === null || run.fillLum === undefined ? 0 : run.fillLum;
+      if (lum < 0.88) continue;
+      // Light text is only a problem if nothing dark sits behind it.
+      const hasDarkBacking = pg.rects.some(
+        (r) => r.seq < run.seq && r.alpha >= OPAQUE_ALPHA && r.lum < 0.6 &&
+               intersectArea(run, r) / Math.max(run.w * run.h, 1e-6) > 0.5,
+      );
+      if (!hasDarkBacking) whiteOnWhite.push(run);
+    }
+
+    if (invisible.length) {
+      const phrases = mergeRuns(invisible).map((m) => tidy(m.text)).filter(Boolean);
+      if (phrases.length) {
+        // Every OCR scanner in existence lays an invisible text layer over the page
+        // image. Calling that CRITICAL would light up every scanned document a law
+        // firm owns, and a tool that cries wolf on routine files gets ignored --
+        // which is far more dangerous than the finding it was trying to make.
+        const visibleRuns = pg.textRuns.length - invisible.length;
+        const looksLikeOcrLayer =
+          pg.hasImages && invisible.length >= 5 && visibleRuns <= invisible.length * 0.1;
+
+        findings.push({
+          id: 'invisible-text',
+          severity: looksLikeOcrLayer ? 'low' : 'critical',
+          title: looksLikeOcrLayer
+            ? 'Invisible text layer over a scanned page (probably OCR)'
+            : 'Text is painted in invisible rendering mode',
+          page: pg.number,
+          count: phrases.length,
+          detail: looksLikeOcrLayer
+            ? 'This page is an image with an invisible text layer on top, which is what OCR ' +
+              'software produces. That is normal and usually intentional. It is listed because ' +
+              'the text is fully extractable: if the page image was redacted after OCR ran, the ' +
+              'original words are still here. Read the recovered text below and confirm it ' +
+              'matches what the page actually shows.'
+            : 'This text uses PDF text rendering mode 3 (invisible) or 7 (clip-only). It never ' +
+              'appears on screen or in print, but it is fully present in the file and extracts ' +
+              'cleanly. This page has no scanned image, so an OCR layer does not explain it.',
+          evidence: phrases.slice(0, 40),
+          truncatedEvidence: phrases.length > 40,
+        });
+      }
+    }
+
+    if (whiteOnWhite.length) {
+      const phrases = mergeRuns(whiteOnWhite).map((m) => tidy(m.text)).filter(Boolean);
+      if (phrases.length) {
+        findings.push({
+          id: 'low-contrast-text',
+          severity: 'high',
+          title: 'Near-white text with nothing dark behind it',
+          page: pg.number,
+          count: phrases.length,
+          detail:
+            'This text is almost white and does not sit on a darker shape, so on a white page it ' +
+            'is effectively invisible while remaining fully extractable.',
+          evidence: phrases.slice(0, 30),
+          truncatedEvidence: phrases.length > 30,
+        });
+      }
+    }
+  }
+  return findings;
+}
+
+function checkOffPageText(ctx) {
+  const findings = [];
+  for (const pg of ctx.pages) {
+    // Deliberately the media box, not the crop box: text merely outside the crop is
+    // reported by checkOffCanvasContent, and reporting it twice is noise.
+    const visible = pg.media;
+    if (!visible) continue;
+    const pad = 1;
+    const box = { x: visible.x - pad, y: visible.y - pad, w: visible.w + pad * 2, h: visible.h + pad * 2 };
+    const outside = pg.textRuns.filter(
+      (r) => intersectArea(r, box) / Math.max(r.w * r.h, 1e-6) < 0.05,
+    );
+    if (!outside.length) continue;
+    const phrases = mergeRuns(outside).map((m) => tidy(m.text)).filter(Boolean);
+    if (!phrases.length) continue;
+    findings.push({
+      id: 'off-page-text',
+      severity: 'high',
+      title: 'Text positioned outside the visible page area',
+      page: pg.number,
+      count: phrases.length,
+      detail:
+        'This text is placed beyond the edges of the page box, so no viewer displays it. ' +
+        'It is still part of the page content and extracts normally.',
+      evidence: phrases.slice(0, 30),
+      truncatedEvidence: phrases.length > 30,
+    });
+  }
+  return findings;
+}
+
+function checkOffCanvasContent(ctx) {
+  const findings = [];
+  for (const pg of ctx.pages) {
+    if (!pg.crop || !pg.cropDeclared) continue;
+    const m = pg.media, c = pg.crop;
+    const trimmed =
+      c.x > m.x + 0.5 || c.y > m.y + 0.5 ||
+      c.x + c.w < m.x + m.w - 0.5 || c.y + c.h < m.y + m.h - 0.5;
+    if (!trimmed) continue;
+
+    const inMargin = pg.textRuns.filter((r) => {
+      const insideCrop = intersectArea(r, c) / Math.max(r.w * r.h, 1e-6);
+      const insideMedia = intersectArea(r, m) / Math.max(r.w * r.h, 1e-6);
+      return insideCrop < 0.05 && insideMedia > 0.3;
+    });
+
+    const phrases = mergeRuns(inMargin).map((x) => tidy(x.text)).filter(Boolean);
+
+    // A crop box a few points inside the media box is routine print trim, present in a
+    // large share of professionally produced PDFs. Reporting every one of those trains
+    // the reader to skip this check, so stay quiet unless something is actually hidden
+    // there or the trimmed region is big enough to hold real content.
+    const trimmedArea = m.w * m.h - c.w * c.h;
+    const trimmedFraction = trimmedArea / Math.max(m.w * m.h, 1);
+    if (!phrases.length && trimmedFraction < 0.08) continue;
+
+    findings.push({
+      id: 'off-canvas-content',
+      severity: phrases.length ? 'high' : 'low',
+      title: phrases.length
+        ? 'Text hidden in the area cropped out of view'
+        : 'Page is cropped, so content may lie outside the visible area',
+      page: pg.number,
+      count: phrases.length,
+      detail:
+        `The crop box (${fmtBox(c)}) is smaller than the media box (${fmtBox(m)}). Cropping only ` +
+        'changes what is displayed; anything in the trimmed margin is still in the file and is ' +
+        'revealed by resetting the crop box. ' +
+        (phrases.length
+          ? 'Extractable text was found in the trimmed margin.'
+          : 'No text was found in the trimmed margin, but images and vector art may still be there.'),
+      evidence: phrases.slice(0, 20),
+      truncatedEvidence: phrases.length > 20,
+    });
+  }
+  return findings;
+}
+
+function fmtBox(b) {
+  const r = (v) => Math.round(v * 10) / 10;
+  return `${r(b.w)}×${r(b.h)} at ${r(b.x)},${r(b.y)}`;
+}
+
+module.exports = {
+  checkCoveredText, checkInvisibleText, checkOffPageText, checkOffCanvasContent,
+  pageBoxes, intersectArea, mergeRuns, tidy,
+};
+
+};
+
+__mod["checks/structure"] = function (module, exports) {
+/**
+ * Structural leak checks: everything that survives "Save As" and is invisible in a
+ * normal viewer -- metadata, annotations, form values, attachments, hidden layers,
+ * active content, bookmark titles, and embedded page thumbnails.
+ */
+
+'use strict';
+
+const { Name, Ref, PDFString, Dict, StreamObj } = __req("lexer");
+const { decodeStream } = __req("filters");
+
+function textOf(v) {
+  if (v instanceof PDFString) return v.toText();
+  if (v instanceof Name) return '/' + v.name;
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  return null;
+}
+
+function tidy(s, max = 300) {
+  const t = String(s).replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  return t.length > max ? t.slice(0, max) + '…' : t;
+}
+
+/**
+ * Local filesystem paths in metadata are the sharpest metadata leak: they expose a
+ * username and the internal directory layout of the machine that made the file.
+ */
+const PATH_PATTERNS = [
+  /^[A-Za-z]:\\/,                       // C:\Users\jsmith\...
+  /\\\\[^\\]+\\/,                       // \\fileserver\share\...
+  /^\/(Users|home|Volumes|mnt|media|srv|var|tmp|opt|private)\//,
+  /file:\/\/\//i,
+  /[A-Za-z]:\\Users\\/i,
+];
+function looksLikePath(s) {
+  return PATH_PATTERNS.some((re) => re.test(s));
+}
+
+function checkMetadata(doc) {
+  const findings = [];
+  const info = doc.getInfo();
+  const rows = [];
+  const pathHits = [];
+
+  if (info instanceof Dict) {
+    for (const [k, rawV] of info.entries()) {
+      const v = doc.resolve(rawV);
+      const s = textOf(v);
+      if (s === null || s.trim() === '') continue;
+      if (k === 'CreationDate' || k === 'ModDate') { rows.push(`${k}: ${tidy(s, 60)}`); continue; }
+      rows.push(`${k}: ${tidy(s)}`);
+      if (looksLikePath(s)) pathHits.push(`${k}: ${tidy(s)}`);
+    }
+  }
+
+  // XMP: search it for the same person/path signals without pretending to parse RDF.
+  let xmpRows = [];
+  const cat = doc.getCatalog();
+  const mdRef = cat ? cat.get('Metadata') : null;
+  const md = doc.resolve(mdRef);
+  if (md instanceof StreamObj) {
+    try {
+      const dec = decodeStream(md, (v) => doc.resolve(v));
+      let xml = '';
+      for (let i = 0; i < dec.data.length; i++) xml += String.fromCharCode(dec.data[i]);
+      const interesting = [
+        'dc:creator', 'xmp:CreatorTool', 'pdf:Producer', 'xmpMM:DocumentID',
+        'xmpMM:InstanceID', 'photoshop:AuthorsPosition', 'dc:title', 'dc:subject',
+        'xmp:CreateDate', 'xmp:ModifyDate', 'pdfaid:part', 'xmpMM:History',
+      ];
+      for (const tag of interesting) {
+        const re = new RegExp(`<${tag}[^>]*>([\\s\\S]{0,400}?)</${tag}>`, 'i');
+        const m = xml.match(re);
+        if (m) {
+          const val = tidy(m[1].replace(/<[^>]+>/g, ' '));
+          if (val) {
+            xmpRows.push(`${tag}: ${val}`);
+            if (looksLikePath(val)) pathHits.push(`XMP ${tag}: ${val}`);
+          }
+        }
+      }
+      // Stray absolute paths anywhere in the XMP packet
+      const pathRe = /(?:[A-Za-z]:\\[^\s"'<>]{3,120}|\/(?:Users|home|Volumes)\/[^\s"'<>]{3,120})/g;
+      const found = xml.match(pathRe) || [];
+      for (const f of new Set(found.slice(0, 10))) pathHits.push(`XMP: ${tidy(f)}`);
+      if (dec.data.length && !xmpRows.length) xmpRows.push(`XMP packet present (${dec.data.length} bytes)`);
+    } catch { /* metadata stream unreadable; not fatal */ }
+  }
+
+  if (pathHits.length) {
+    findings.push({
+      id: 'metadata-filepath',
+      severity: 'high',
+      title: 'Metadata contains a local file path',
+      page: null,
+      count: pathHits.length,
+      detail:
+        'An absolute path from the machine that produced this file is stored in its metadata. ' +
+        'Paths routinely expose a username, an employer, a matter or client name, and the ' +
+        'internal folder structure of a private system.',
+      evidence: [...new Set(pathHits)].slice(0, 20),
+    });
+  }
+
+  const all = [...rows, ...xmpRows];
+  if (all.length) {
+    findings.push({
+      id: 'metadata',
+      severity: 'medium',
+      title: 'Document metadata is present',
+      page: null,
+      count: all.length,
+      detail:
+        'These fields travel with the file and are visible in any viewer\'s properties dialog. ' +
+        'Author and producer fields commonly identify a named individual and the software and ' +
+        'organisation that created the document.',
+      evidence: all.slice(0, 30),
+    });
+  }
+  return findings;
+}
+
+const HIDDEN_FLAG = 2;      // bit position 2 in /F
+const NOVIEW_FLAG = 32;     // bit position 6
+
+function checkAnnotations(doc, pages) {
+  const findings = [];
+  const comments = [];
+  const unappliedRedactions = [];
+  const links = [];
+
+  pages.forEach((page, i) => {
+    const annots = doc.resolve(page.get('Annots'));
+    if (!Array.isArray(annots)) return;
+    for (const aRef of annots.slice(0, 3000)) {
+      const a = doc.resolve(aRef);
+      if (!(a instanceof Dict)) continue;
+      const sub = doc.resolve(a.get('Subtype'));
+      const subName = sub instanceof Name ? sub.name : '?';
+      const contents = textOf(doc.resolve(a.get('Contents')));
+      const title = textOf(doc.resolve(a.get('T')));
+      const flags = doc.resolve(a.get('F'));
+      const hidden = typeof flags === 'number' && ((flags & HIDDEN_FLAG) || (flags & NOVIEW_FLAG));
+
+      if (subName === 'Redact') {
+        const overlay = textOf(doc.resolve(a.get('OverlayText')));
+        unappliedRedactions.push(
+          `page ${i + 1}: /Redact annotation${overlay ? ` (overlay "${tidy(overlay, 60)}")` : ''}`,
+        );
+        continue;
+      }
+      if (subName === 'Link') {
+        const act = doc.resolve(a.get('A'));
+        const uri = act instanceof Dict ? textOf(doc.resolve(act.get('URI'))) : null;
+        if (uri) links.push(`page ${i + 1}: ${tidy(uri, 160)}`);
+        continue;
+      }
+      if (subName === 'Popup') continue;  // the parent annotation already carries the text
+      if (subName === 'Widget') continue; // form fields are reported by checkFormFields
+      if (contents || title) {
+        comments.push(
+          `page ${i + 1} [${subName}${hidden ? ', hidden' : ''}]` +
+          `${title ? ` by ${tidy(title, 60)}` : ''}: ${tidy(contents || '(no text)', 200)}`,
+        );
+      }
+    }
+  });
+
+  if (unappliedRedactions.length) {
+    findings.push({
+      id: 'unapplied-redaction',
+      severity: 'critical',
+      title: 'Redaction marks were placed but never applied',
+      page: null,
+      count: unappliedRedactions.length,
+      detail:
+        'The file contains /Redact annotations. These are only marks describing what should be ' +
+        'removed; until the redaction is applied the underlying content is completely intact. ' +
+        'A file in this state has been marked up for redaction, not redacted.',
+      evidence: unappliedRedactions.slice(0, 30),
+    });
+  }
+  if (comments.length) {
+    findings.push({
+      id: 'annotations',
+      severity: 'medium',
+      title: 'Comments and annotations are still attached',
+      page: null,
+      count: comments.length,
+      detail:
+        'Review comments, sticky notes and markup remain in the file. They carry both text and ' +
+        'author names, and are often internal deliberation never meant for the recipient.',
+      evidence: comments.slice(0, 40),
+    });
+  }
+  if (links.length) {
+    findings.push({
+      id: 'external-links',
+      severity: 'low',
+      title: 'External link targets',
+      page: null,
+      count: links.length,
+      detail: 'Link annotations point outside the document. Check that none reference an internal host or a private share.',
+      evidence: [...new Set(links)].slice(0, 25),
+    });
+  }
+  return findings;
+}
+
+function checkFormFields(doc) {
+  const cat = doc.getCatalog();
+  if (!cat) return [];
+  const acro = doc.resolve(cat.get('AcroForm'));
+  if (!(acro instanceof Dict)) return [];
+  const fields = doc.resolve(acro.get('Fields'));
+  if (!Array.isArray(fields)) return [];
+
+  const rows = [];
+  const seen = new Set();
+  const walk = (ref, depth, prefix) => {
+    if (depth > 24 || rows.length > 800) return;
+    const key = ref instanceof Ref ? ref.key : null;
+    if (key) { if (seen.has(key)) return; seen.add(key); }
+    const f = doc.resolve(ref);
+    if (!(f instanceof Dict)) return;
+
+    const partial = textOf(doc.resolve(f.get('T')));
+    const fullName = partial ? (prefix ? `${prefix}.${partial}` : partial) : prefix;
+    const kids = doc.resolve(f.get('Kids'));
+    if (Array.isArray(kids) && kids.length) {
+      for (const k of kids) walk(k, depth + 1, fullName);
+      // A widget kid can also hold a value; fall through only if this node has one.
+    }
+    const v = doc.resolve(f.get('V'));
+    const s = textOf(v);
+    if (s !== null && s.trim() !== '' && s !== '/Off') {
+      const flags = doc.resolve(f.get('Ff'));
+      const annotFlags = doc.resolve(f.get('F'));
+      const hidden = typeof annotFlags === 'number' && (annotFlags & HIDDEN_FLAG);
+      rows.push(`${fullName || '(unnamed)'}${hidden ? ' [hidden]' : ''} = ${tidy(s, 180)}`);
+    }
+  };
+  for (const f of fields.slice(0, 2000)) walk(f, 0, '');
+
+  if (!rows.length) return [];
+  return [{
+    id: 'form-fields',
+    severity: 'medium',
+    title: 'Form fields still hold their values',
+    page: null,
+    count: rows.length,
+    detail:
+      'Filled form values are stored separately from the page content. Flattening the appearance ' +
+      'or printing to PDF does not always clear them, and hidden fields are never visible at all.',
+    evidence: rows.slice(0, 40),
+  }];
+}
+
+function checkAttachments(doc) {
+  const cat = doc.getCatalog();
+  const found = [];
+
+  const addFileSpec = (fsRaw, where) => {
+    const fs = doc.resolve(fsRaw);
+    if (!(fs instanceof Dict)) return;
+    const name = textOf(doc.resolve(fs.get('UF'))) || textOf(doc.resolve(fs.get('F'))) || '(unnamed)';
+    const ef = doc.resolve(fs.get('EF'));
+    let size = null;
+    if (ef instanceof Dict) {
+      const stream = doc.resolve(ef.get('F')) || doc.resolve(ef.get('UF'));
+      if (stream instanceof StreamObj) {
+        const params = doc.resolve(stream.dict.get('Params'));
+        const declared = params instanceof Dict ? doc.resolve(params.get('Size')) : null;
+        size = typeof declared === 'number' ? declared : stream.raw.length;
+      }
+    }
+    found.push(`${tidy(name, 120)}${size !== null ? ` (${size} bytes)` : ''}${where ? ` — ${where}` : ''}`);
+  };
+
+  // Document-level: /Names /EmbeddedFiles name tree
+  if (cat) {
+    const names = doc.resolve(cat.get('Names'));
+    if (names instanceof Dict) {
+      const walkTree = (nodeRaw, depth) => {
+        if (depth > 24) return;
+        const node = doc.resolve(nodeRaw);
+        if (!(node instanceof Dict)) return;
+        const arr = doc.resolve(node.get('Names'));
+        if (Array.isArray(arr)) for (let i = 1; i < arr.length; i += 2) addFileSpec(arr[i], null);
+        const kids = doc.resolve(node.get('Kids'));
+        if (Array.isArray(kids)) for (const k of kids.slice(0, 500)) walkTree(k, depth + 1);
+      };
+      walkTree(names.get('EmbeddedFiles'), 0);
+    }
+  }
+  // Page-level: FileAttachment annotations
+  for (const [i, page] of doc.getPages().entries()) {
+    const annots = doc.resolve(page.get('Annots'));
+    if (!Array.isArray(annots)) continue;
+    for (const aRef of annots.slice(0, 2000)) {
+      const a = doc.resolve(aRef);
+      if (!(a instanceof Dict)) continue;
+      const sub = doc.resolve(a.get('Subtype'));
+      if (sub instanceof Name && sub.name === 'FileAttachment') addFileSpec(a.get('FS'), `page ${i + 1}`);
+    }
+  }
+
+  if (!found.length) return [];
+  return [{
+    id: 'attachments',
+    severity: 'high',
+    title: 'Files are embedded inside this PDF',
+    page: null,
+    count: found.length,
+    detail:
+      'Whole files are carried inside the document. Recipients can extract them, and an embedded ' +
+      'spreadsheet or original source document frequently contains far more than the PDF shows.',
+    evidence: [...new Set(found)].slice(0, 25),
+  }];
+}
+
+function checkOptionalContent(doc) {
+  const cat = doc.getCatalog();
+  if (!cat) return [];
+  const ocp = doc.resolve(cat.get('OCProperties'));
+  if (!(ocp instanceof Dict)) return [];
+
+  const nameOf = (ref) => {
+    const g = doc.resolve(ref);
+    if (!(g instanceof Dict)) return null;
+    return textOf(doc.resolve(g.get('Name'))) || '(unnamed layer)';
+  };
+  const all = (doc.resolve(ocp.get('OCGs')) || []).map((r) => ({ ref: r, name: nameOf(r) })).filter((x) => x.name);
+  const dflt = doc.resolve(ocp.get('D'));
+  const offRefs = dflt instanceof Dict ? (doc.resolve(dflt.get('OFF')) || []) : [];
+  const offKeys = new Set(offRefs.map((r) => (r instanceof Ref ? r.key : String(r))));
+  const offNames = all.filter((x) => x.ref instanceof Ref && offKeys.has(x.ref.key)).map((x) => x.name);
+
+  if (!all.length) return [];
+  const severity = offNames.length ? 'high' : 'medium';
+  return [{
+    id: 'optional-content',
+    severity,
+    title: offNames.length
+      ? 'Hidden layers are switched off but still present'
+      : 'Document uses optional content layers',
+    page: null,
+    count: all.length,
+    detail:
+      'Optional content groups (layers) can be toggled by the reader. A layer that is off by ' +
+      'default is invisible on open but fully present in the file, and any viewer can switch it ' +
+      'back on.' + (offNames.length ? ` Layers off by default: ${offNames.map((n) => `"${n}"`).join(', ')}.` : ''),
+    evidence: all.map((x) => x.name + (offNames.includes(x.name) ? '  [OFF by default]' : '')).slice(0, 30),
+  }];
+}
+
+function checkActiveContent(doc) {
+  const cat = doc.getCatalog();
+  const hits = [];
+  // /GoTo and /Named merely jump to a page on open. Flagging those as "active content"
+  // would fire on a large share of ordinary documents and train users to ignore this
+  // check, so only genuinely executable or outbound actions count.
+  const BENIGN_ACTIONS = new Set(['GoTo', 'Named', 'Thread', 'Trans']);
+  if (cat) {
+    if (cat.has('OpenAction')) {
+      const oa = doc.resolve(cat.get('OpenAction'));
+      if (oa instanceof Dict) {
+        const s = doc.resolve(oa.get('S'));
+        const kind = s instanceof Name ? s.name : null;
+        if (kind && !BENIGN_ACTIONS.has(kind)) {
+          hits.push(`/OpenAction (/${kind}) runs when the document is opened`);
+        }
+      }
+      // An array-valued OpenAction is a plain destination; nothing executes.
+    }
+    if (cat.has('AA')) hits.push('/AA additional-actions dictionary on the document');
+    const names = doc.resolve(cat.get('Names'));
+    if (names instanceof Dict && names.has('JavaScript')) hits.push('Document-level JavaScript in /Names');
+  }
+  for (const [i, page] of doc.getPages().entries()) {
+    if (page.has('AA')) hits.push(`page ${i + 1}: /AA page actions`);
+    const annots = doc.resolve(page.get('Annots'));
+    if (!Array.isArray(annots)) continue;
+    for (const aRef of annots.slice(0, 1500)) {
+      const a = doc.resolve(aRef);
+      if (!(a instanceof Dict)) continue;
+      const act = doc.resolve(a.get('A'));
+      if (!(act instanceof Dict)) continue;
+      const s = doc.resolve(act.get('S'));
+      const sn = s instanceof Name ? s.name : '';
+      if (sn === 'JavaScript') hits.push(`page ${i + 1}: JavaScript action on an annotation`);
+      else if (sn === 'Launch') hits.push(`page ${i + 1}: /Launch action (runs an external file)`);
+    }
+  }
+  if (!hits.length) return [];
+  return [{
+    id: 'active-content',
+    severity: 'medium',
+    title: 'Document contains active content',
+    page: null,
+    count: hits.length,
+    detail:
+      'Scripts and automatic actions are embedded. Beyond the security question, script source ' +
+      'often contains internal comments, server names, or logic that reveals how the document was produced.',
+    evidence: [...new Set(hits)].slice(0, 25),
+  }];
+}
+
+function checkThumbnails(doc, pages) {
+  const withThumb = [];
+  pages.forEach((page, i) => {
+    const t = page.get('Thumb');
+    if (!t) return;
+    const st = doc.resolve(t);
+    const size = st instanceof StreamObj ? st.raw.length : null;
+    withThumb.push(`page ${i + 1}${size !== null ? ` (${size} bytes)` : ''}`);
+  });
+  if (!withThumb.length) return [];
+  return [{
+    id: 'embedded-thumbnails',
+    severity: 'high',
+    title: 'Embedded page thumbnails are present',
+    page: null,
+    count: withThumb.length,
+    detail:
+      'The file carries pre-rendered thumbnail images of its pages. Thumbnails are generated at ' +
+      'save time and are not regenerated when page content changes, so a thumbnail can still ' +
+      'depict the page as it looked before an edit or a redaction. Extract and inspect them.',
+    evidence: withThumb.slice(0, 30),
+  }];
+}
+
+function checkOutline(doc) {
+  const cat = doc.getCatalog();
+  if (!cat) return [];
+  const outlines = doc.resolve(cat.get('Outlines'));
+  if (!(outlines instanceof Dict)) return [];
+  const titles = [];
+  const seen = new Set();
+  const walk = (ref, depth) => {
+    if (depth > 32 || titles.length > 400) return;
+    let node = ref;
+    let guard = 0;
+    while (node && guard++ < 2000) {
+      const key = node instanceof Ref ? node.key : null;
+      if (key) { if (seen.has(key)) break; seen.add(key); }
+      const d = doc.resolve(node);
+      if (!(d instanceof Dict)) break;
+      const t = textOf(doc.resolve(d.get('Title')));
+      if (t) titles.push('  '.repeat(depth) + tidy(t, 120));
+      if (d.has('First')) walk(d.get('First'), depth + 1);
+      node = d.get('Next');
+    }
+  };
+  if (outlines.has('First')) walk(outlines.get('First'), 0);
+  if (!titles.length) return [];
+  return [{
+    id: 'outline',
+    severity: 'low',
+    title: 'Bookmark titles',
+    page: null,
+    count: titles.length,
+    detail:
+      'Bookmarks are stored as text and often keep original section names, working titles, or ' +
+      'the names of exhibits that were later removed from the body.',
+    evidence: titles.slice(0, 40),
+  }];
+}
+
+module.exports = {
+  checkMetadata, checkAnnotations, checkFormFields, checkAttachments,
+  checkOptionalContent, checkActiveContent, checkThumbnails, checkOutline,
+  looksLikePath, textOf,
+};
+
+};
+
+__mod["checks/revisions"] = function (module, exports) {
+/**
+ * Incremental revision recovery.
+ *
+ * ISO 32000-2:2020 sect. 7.5.6 -- an incremental update appends new objects and a new
+ * cross-reference section, then chains back to the previous one via /Prev. The original
+ * bytes are never rewritten. Truncating the file at any earlier `%%EOF` therefore yields
+ * a complete, loadable PDF of that earlier generation.
+ *
+ * The consequence people miss: if you redact a document and your editor saves
+ * incrementally, the unredacted version is still inside the file you sent.
+ *
+ * No browser-based tool checks this. It is the reason Peelback parses PDF itself
+ * instead of wrapping a rendering library.
+ */
+
+'use strict';
+
+const { mergeRuns, pageBoxes, tidy } = __req("checks/text");
+
+const MAX_REVISIONS_ANALYSED = 12;
+const MAX_PAGES_PER_REVISION = 40;
+const MAX_LOST_PHRASES = 60;
+
+/** Normalise for comparison: collapse whitespace, drop case and punctuation noise. */
+function normalise(s) {
+  return s
+    .replace(/\s+/g, ' ')
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Extract readable text lines from a document, ignoring nothing -- we want the
+ * complete text layer of that generation, including anything covered or invisible,
+ * because that is exactly what a recipient could recover.
+ */
+function extractLines(doc, interpretContent) {
+  const lines = [];
+  let pages;
+  try { pages = doc.getPages(); } catch { return lines; }
+
+  for (const page of pages.slice(0, MAX_PAGES_PER_REVISION)) {
+    let content;
+    try { content = doc.getPageContent(page); } catch { continue; }
+    if (!content || !content.length) continue;
+    let res;
+    try {
+      res = interpretContent(doc, content, doc.resolve(page.get('Resources')), null);
+    } catch { continue; }
+    for (const m of mergeRuns(res.textRuns)) {
+      const t = m.text.replace(/\s+/g, ' ').trim();
+      if (t.length >= 3) lines.push(t);
+    }
+  }
+  return lines;
+}
+
+function checkRevisions(doc, PDFDocument, interpretContent) {
+  const revisions = doc.getRevisions();
+  if (revisions.length <= 1) return [];
+
+  const priorCount = revisions.length - 1;
+  const offsets = revisions.map((r) => r.endOffset);
+
+  const findings = [];
+  const summaryEvidence = revisions.map((r, i) => {
+    const kb = (r.endOffset / 1024).toFixed(1);
+    return `revision ${i + 1}${r.isFinal ? ' (current)' : ''}: ends at byte ${r.endOffset} (${kb} KB)`;
+  });
+
+  // Text of the current generation, used as the baseline for the diff.
+  let finalLines = [];
+  try { finalLines = extractLines(doc, interpretContent); } catch { /* leave empty */ }
+
+  // Membership is a hash-set lookup, not a substring scan. The naive version --
+  // `finalBlob.includes(line)` for every line of every prior revision -- is
+  // O(prior_lines x document_size) and will hang the browser on a real filing.
+  const finalSet = new Set(finalLines.map(normalise));
+  const finalBlob = ' ' + finalLines.map(normalise).join(' | ') + ' ';
+  const MAX_SUBSTRING_PROBES = 400;
+  let substringProbes = 0;
+
+  /** Did this line survive into the current revision? */
+  function survives(n) {
+    if (finalSet.has(n)) return true;
+    // Merged runs can split differently between generations, so fall back to a
+    // substring probe -- but only a bounded number of them.
+    if (substringProbes >= MAX_SUBSTRING_PROBES) return false;
+    substringProbes++;
+    return finalBlob.includes(n);
+  }
+
+  const lostByRevision = [];
+  let analysed = 0;
+  let analysisFailed = 0;
+
+  for (const rev of revisions) {
+    if (rev.isFinal) continue;
+    if (analysed >= MAX_REVISIONS_ANALYSED) break;
+    analysed++;
+    let priorDoc;
+    try {
+      priorDoc = PDFDocument.load(rev.bytes);
+    } catch {
+      analysisFailed++;
+      continue;
+    }
+    if (priorDoc.encrypted) continue;
+
+    let priorLines;
+    try { priorLines = extractLines(priorDoc, interpretContent); } catch { analysisFailed++; continue; }
+
+    const lost = [];
+    const seen = new Set();
+    let scanned = 0;
+    for (const line of priorLines) {
+      if (++scanned > 20000) break;   // hard bound on pathological documents
+      const n = normalise(line);
+      if (n.length < 8) continue;     // too short to be meaningful evidence
+      if (seen.has(n)) continue;
+      seen.add(n);
+      if (survives(n)) continue;
+      lost.push(line);
+      if (lost.length >= MAX_LOST_PHRASES) break;
+    }
+    if (lost.length) {
+      lostByRevision.push({ index: rev.index + 1, endOffset: rev.endOffset, lost });
+    }
+  }
+
+  const totalLost = lostByRevision.reduce((n, r) => n + r.lost.length, 0);
+
+  if (totalLost > 0) {
+    const evidence = [];
+    for (const r of lostByRevision) {
+      evidence.push(`— from revision ${r.index} (bytes 0–${r.endOffset}):`);
+      for (const l of r.lost.slice(0, 25)) evidence.push(`    ${tidy(l, 220)}`);
+    }
+    findings.push({
+      id: 'prior-revision-content',
+      severity: 'critical',
+      title: 'An earlier version of this document is still inside the file',
+      page: null,
+      count: totalLost,
+      detail:
+        `This PDF was saved with ${priorCount} incremental update${priorCount === 1 ? '' : 's'}. ` +
+        'Incremental saves append changes and leave the original bytes untouched, so every ' +
+        'earlier version of the document is still present and can be recovered by truncating ' +
+        'the file at an earlier end-of-file marker. The text below appears in an earlier ' +
+        'generation but not in the current one — which is precisely the shape of content that ' +
+        'was edited out or redacted after the first save.',
+      evidence,
+      remedy:
+        'Save a flattened copy (Print to PDF, or "Save As" with incremental save disabled) and ' +
+        're-run this check. A clean file reports one revision and no prior content.',
+    });
+  } else {
+    findings.push({
+      id: 'prior-revisions',
+      severity: priorCount > 0 ? 'medium' : 'info',
+      title: `File contains ${priorCount} earlier revision${priorCount === 1 ? '' : 's'}`,
+      page: null,
+      count: priorCount,
+      detail:
+        'This PDF was saved incrementally, so earlier generations of the document are still ' +
+        'embedded in the bytes. No text was found that exists in an earlier revision but not in ' +
+        'the current one, so nothing obvious was removed — but earlier revisions can also differ ' +
+        'in images, annotations and metadata, which this comparison does not cover.' +
+        (analysisFailed ? ` ${analysisFailed} earlier revision(s) could not be parsed.` : ''),
+      evidence: summaryEvidence,
+      remedy: 'To remove the history entirely, save a flattened copy.',
+    });
+  }
+
+  return findings;
+}
+
+module.exports = { checkRevisions, extractLines, normalise };
+
+};
+
+__mod["analyze"] = function (module, exports) {
+/**
+ * Orchestrator: loads a PDF, runs every check, and returns a structured report.
+ * A failure inside one check must never take down the rest of the audit.
+ */
+
+'use strict';
+
+const { PDFDocument } = __req("document");
+const { interpretContent } = __req("content");
+const { Dict, Name, StreamObj } = __req("lexer");
+const T = __req("checks/text");
+const S = __req("checks/structure");
+const R = __req("checks/revisions");
+
+const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+const VERSION = '1.0.0';
+
+function buildPageContexts(doc, limits) {
+  const pages = [];
+  const list = doc.getPages();
+  const max = Math.min(list.length, limits.maxPages);
+  let anyFallbackWidths = false;
+  let anyTruncated = false;
+
+  for (let i = 0; i < max; i++) {
+    const page = list[i];
+    const boxes = T.pageBoxes(doc, page);
+    let content = new Uint8Array(0);
+    try { content = doc.getPageContent(page); } catch { /* unreadable page content */ }
+
+    let res = { textRuns: [], rects: [], truncated: false, hasImages: false, usedFallbackWidths: false };
+    if (content.length) {
+      try {
+        res = interpretContent(doc, content, doc.resolve(page.get('Resources')), null);
+      } catch {
+        res.truncated = true;
+      }
+    }
+    if (res.usedFallbackWidths) anyFallbackWidths = true;
+    if (res.truncated) anyTruncated = true;
+
+    pages.push({
+      number: i + 1,
+      media: boxes.media,
+      crop: boxes.crop,
+      cropDeclared: boxes.cropDeclared,
+      textRuns: res.textRuns,
+      rects: res.rects,
+      hasImages: res.hasImages,
+      hasText: res.textRuns.length > 0,
+    });
+  }
+  return { pages, anyFallbackWidths, anyTruncated, totalPages: list.length, analysedPages: max };
+}
+
+function safe(label, fn, warnings) {
+  try {
+    const r = fn();
+    return Array.isArray(r) ? r : [];
+  } catch (err) {
+    warnings.push(`check "${label}" failed: ${err && err.message ? err.message : String(err)}`);
+    return [];
+  }
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @param {{maxPages?: number, filename?: string}} [options]
+ */
+function analyze(bytes, options = {}) {
+  const started = Date.now();
+  // Nullish, not falsy: maxPages 0 is a legitimate request, not "use the default".
+  const limits = {
+    maxPages: Number.isInteger(options.maxPages) && options.maxPages >= 0 ? options.maxPages : 200,
+  };
+  const warnings = [];
+  const report = {
+    tool: 'peelback',
+    version: VERSION,
+    filename: options.filename || null,
+    bytes: bytes ? bytes.length : 0,
+    findings: [],
+    warnings,
+    stats: {},
+    ok: true,
+  };
+
+  if (!(bytes instanceof Uint8Array)) {
+    report.ok = false;
+    report.error = 'input is not a byte array';
+    return report;
+  }
+  if (bytes.length < 32) {
+    report.ok = false;
+    report.error = 'file is too small to be a PDF';
+    return report;
+  }
+  // A browser tab has a finite heap, and a forensic parse allocates several times the
+  // file size. Refusing politely beats an out-of-memory crash that loses the report.
+  const MAX_BYTES = options.maxBytes || 300 * 1024 * 1024;
+  if (bytes.length > MAX_BYTES) {
+    report.ok = false;
+    report.error =
+      `This file is ${(bytes.length / 1048576).toFixed(0)} MB, above the ` +
+      `${Math.round(MAX_BYTES / 1048576)} MB limit for a single scan. Split it, or use the ` +
+      'command-line version, which can be given a larger heap.';
+    return report;
+  }
+
+  let doc;
+  try {
+    doc = PDFDocument.load(bytes);
+  } catch (err) {
+    report.ok = false;
+    report.error = `could not parse the PDF: ${err && err.message ? err.message : String(err)}`;
+    return report;
+  }
+
+  warnings.push(...doc.warnings);
+  report.stats.pdfVersion = doc.version;
+  report.stats.encrypted = doc.encrypted;
+
+  if (doc.encrypted) {
+    report.ok = false;
+    report.error =
+      'This PDF is encrypted. Peelback does not attempt decryption, and analysing it partially ' +
+      'would give you false reassurance. Open it with its password, save an unencrypted copy, ' +
+      'and scan that instead.';
+    report.stats.revisions = doc.getRevisions().length;
+    return report;
+  }
+
+  // A file we cannot really read must never be allowed to look clean. Silence from a
+  // broken parse is the single most dangerous output this tool could produce.
+  const structurallyUnreadable =
+    doc.getPages().length === 0 &&
+    (doc.version === null || doc.trailers.length === 0);
+  if (structurallyUnreadable) {
+    report.ok = false;
+    report.error = doc.version === null
+      ? 'This file does not look like a PDF: no %PDF- header and no page objects were found. ' +
+        'Nothing was analysed, so treat this result as "unknown", not "safe".'
+      : 'No pages could be read from this PDF. The file is damaged or uses a structure ' +
+        'Peelback cannot parse. Nothing was analysed, so treat this result as "unknown".';
+    return report;
+  }
+
+  const ctxInfo = buildPageContexts(doc, limits);
+  const ctx = { pages: ctxInfo.pages };
+
+  report.stats.pages = ctxInfo.totalPages;
+  report.stats.pagesAnalysed = ctxInfo.analysedPages;
+  report.stats.revisions = doc.getRevisions().length;
+  report.stats.priorRevisions = doc.priorRevisionCount;
+  report.stats.textRuns = ctxInfo.pages.reduce((n, p) => n + p.textRuns.length, 0);
+  report.stats.recoveredXref = doc.recovered;
+
+  if (ctxInfo.totalPages > ctxInfo.analysedPages) {
+    warnings.push(
+      `only the first ${ctxInfo.analysedPages} of ${ctxInfo.totalPages} pages were analysed ` +
+      '(raise --max-pages to scan them all)',
+    );
+  }
+  if (ctxInfo.anyTruncated) {
+    warnings.push('at least one page hit an interpreter limit; results for that page may be incomplete');
+  }
+  if (ctxInfo.anyFallbackWidths) {
+    warnings.push(
+      'some fonts did not declare glyph widths, so text bounding boxes for them are estimated; ' +
+      'a covered-text result on those fonts is approximate',
+    );
+  }
+
+  const f = report.findings;
+
+  // Integrity gate: if the cross-reference data was unusable we reconstructed the file
+  // by scanning, which can miss objects entirely. Say so loudly rather than letting a
+  // short findings list read as reassurance.
+  const noEofMarker = doc.getRevisions().length === 0;
+  if (doc.recovered || doc.trailers.length === 0 || noEofMarker) {
+    const reasons = [];
+    if (doc.trailers.length === 0) reasons.push('no usable trailer or cross-reference table');
+    if (doc.recovered) reasons.push('object offsets were wrong, so objects were located by scanning');
+    if (noEofMarker) reasons.push('no %%EOF marker, so the file is truncated');
+    f.push({
+      id: 'damaged-structure',
+      severity: 'high',
+      title: 'This file is damaged, so the audit is incomplete',
+      page: null,
+      count: reasons.length,
+      detail:
+        'Peelback had to repair the file structure in order to read anything at all. Parts of ' +
+        'the document may not have been examined, which means an absence of findings here does ' +
+        'NOT mean the file is safe. Repair or re-export the PDF and scan it again.',
+      evidence: reasons,
+    });
+  }
+
+  f.push(...safe('covered-text', () => T.checkCoveredText(ctx), warnings));
+  f.push(...safe('invisible-text', () => T.checkInvisibleText(ctx), warnings));
+  f.push(...safe('off-page-text', () => T.checkOffPageText(ctx), warnings));
+  f.push(...safe('off-canvas', () => T.checkOffCanvasContent(ctx), warnings));
+  f.push(...safe('revisions', () => R.checkRevisions(doc, PDFDocument, interpretContent), warnings));
+  f.push(...safe('metadata', () => S.checkMetadata(doc), warnings));
+  f.push(...safe('annotations', () => S.checkAnnotations(doc, doc.getPages()), warnings));
+  f.push(...safe('form-fields', () => S.checkFormFields(doc), warnings));
+  f.push(...safe('attachments', () => S.checkAttachments(doc), warnings));
+  f.push(...safe('optional-content', () => S.checkOptionalContent(doc), warnings));
+  f.push(...safe('active-content', () => S.checkActiveContent(doc), warnings));
+  f.push(...safe('thumbnails', () => S.checkThumbnails(doc, doc.getPages()), warnings));
+  f.push(...safe('outline', () => S.checkOutline(doc), warnings));
+
+  // A page with no text layer cannot be audited for covered text at all -- say so
+  // rather than letting a clean report imply safety.
+  const imageOnly = ctxInfo.pages.filter((p) => !p.hasText && p.hasImages).map((p) => p.number);
+  if (imageOnly.length) {
+    f.push({
+      id: 'image-only-pages',
+      severity: 'info',
+      title: `${imageOnly.length} page${imageOnly.length === 1 ? ' has' : 's have'} no extractable text`,
+      page: null,
+      count: imageOnly.length,
+      detail:
+        'These pages contain images but no text layer, which usually means they were scanned or ' +
+        'rasterised. Peelback cannot check them for covered text because there is no text to ' +
+        'find. Rasterising is generally a good sign for redaction safety, but any text baked ' +
+        'into the image is beyond this tool — read those pages with your own eyes.',
+      evidence: [`pages: ${imageOnly.slice(0, 60).join(', ')}${imageOnly.length > 60 ? ' …' : ''}`],
+    });
+  }
+
+  f.sort((a, b) => {
+    const s = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity];
+    if (s !== 0) return s;
+    return (a.page || 0) - (b.page || 0);
+  });
+
+  report.summary = summarise(f);
+  report.stats.elapsedMs = Date.now() - started;
+  return report;
+}
+
+function summarise(findings) {
+  const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const x of findings) counts[x.severity] = (counts[x.severity] || 0) + 1;
+  let verdict, headline;
+  if (counts.critical > 0) {
+    verdict = 'do-not-send';
+    headline = 'Content is recoverable from this file. Do not publish it as-is.';
+  } else if (counts.high > 0) {
+    verdict = 'review';
+    headline = 'Findings that could disclose more than you intend. Review before sending.';
+  } else if (counts.medium > 0) {
+    verdict = 'minor';
+    headline = 'No hidden content found. Some routine metadata is present.';
+  } else {
+    verdict = 'clean';
+    headline = 'Nothing recoverable was found.';
+  }
+  return { verdict, headline, counts, total: findings.length };
+}
+
+module.exports = { analyze, VERSION, SEVERITY_ORDER };
+
+};
+
+__mod["report"] = function (module, exports) {
+/**
+ * Renders a report as plain text for the terminal.
+ * Kept separate from analysis so the same report object can drive the CLI, the
+ * browser UI, and JSON output without any of them re-deriving conclusions.
+ */
+
+'use strict';
+
+const SEVERITY_LABEL = {
+  critical: 'CRITICAL',
+  high: 'HIGH    ',
+  medium: 'MEDIUM  ',
+  low: 'LOW     ',
+  info: 'INFO    ',
+};
+
+const COLOURS = {
+  critical: '\x1b[1;97;41m',
+  high: '\x1b[1;31m',
+  medium: '\x1b[33m',
+  low: '\x1b[36m',
+  info: '\x1b[90m',
+  reset: '\x1b[0m',
+  dim: '\x1b[90m',
+  bold: '\x1b[1m',
+};
+
+const VERDICT_TEXT = {
+  'do-not-send': 'DO NOT SEND',
+  review: 'NEEDS REVIEW',
+  minor: 'MINOR FINDINGS',
+  clean: 'CLEAN',
+};
+
+function wrap(text, width, indent) {
+  const words = String(text).split(/\s+/);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    if (line.length + w.length + 1 > width) { lines.push(line); line = w; }
+    else line = line ? line + ' ' + w : w;
+  }
+  if (line) lines.push(line);
+  return lines.map((l) => indent + l).join('\n');
+}
+
+function renderText(report, opts = {}) {
+  const useColour = !!opts.colour;
+  const width = Math.min(Math.max(opts.width || 92, 60), 120);
+  const c = (key, s) => (useColour ? COLOURS[key] + s + COLOURS.reset : s);
+  const out = [];
+
+  out.push('');
+  out.push(c('bold', `  peelback ${report.version}`) + c('dim', '  ·  local PDF disclosure audit'));
+  if (report.filename) out.push(c('dim', `  file: ${report.filename}  (${report.bytes.toLocaleString()} bytes)`));
+  out.push('  ' + '─'.repeat(width - 4));
+
+  if (!report.ok) {
+    out.push('');
+    out.push(c('high', '  COULD NOT ANALYSE'));
+    out.push(wrap(report.error || 'unknown error', width - 6, '  '));
+    out.push('');
+    return out.join('\n');
+  }
+
+  const v = report.summary.verdict;
+  const verdictColour = v === 'do-not-send' ? 'critical' : v === 'review' ? 'high' : v === 'minor' ? 'medium' : 'info';
+  out.push('');
+  out.push('  ' + c(verdictColour, ` ${VERDICT_TEXT[v]} `) + '  ' + report.summary.headline);
+
+  const cnt = report.summary.counts;
+  const bits = ['critical', 'high', 'medium', 'low', 'info']
+    .filter((k) => cnt[k] > 0)
+    .map((k) => `${cnt[k]} ${k}`);
+  out.push(c('dim', `  ${bits.length ? bits.join(' · ') : 'no findings'}   |   ` +
+    `${report.stats.pages} page(s), ${report.stats.revisions} revision(s), ` +
+    `${report.stats.elapsedMs}ms`));
+
+  for (const f of report.findings) {
+    out.push('');
+    const head = `  ${SEVERITY_LABEL[f.severity]}  ${f.title}` + (f.page ? `  (page ${f.page})` : '');
+    out.push(c(f.severity, head));
+    out.push(wrap(f.detail, width - 12, '            '));
+    if (f.evidence && f.evidence.length) {
+      out.push('');
+      for (const e of f.evidence.slice(0, opts.maxEvidence || 25)) {
+        const line = String(e);
+        out.push(c('dim', '            │ ') + (line.length > width - 16 ? line.slice(0, width - 19) + '…' : line));
+      }
+      if (f.evidence.length > (opts.maxEvidence || 25)) {
+        out.push(c('dim', `            │ … and ${f.evidence.length - (opts.maxEvidence || 25)} more (use --json for all)`));
+      }
+    }
+    if (f.remedy) out.push(wrap('Fix: ' + f.remedy, width - 12, '            '));
+  }
+
+  if (report.warnings.length) {
+    out.push('');
+    out.push(c('dim', '  Notes on this scan:'));
+    for (const w of report.warnings.slice(0, 10)) out.push(c('dim', wrap('· ' + w, width - 8, '    ')));
+  }
+
+  out.push('');
+  out.push(c('dim', '  Peelback reports what it can find. It is evidence, not a guarantee —'));
+  out.push(c('dim', '  no tool can prove a document is safe to publish.'));
+  out.push('');
+  return out.join('\n');
+}
+
+module.exports = { renderText, VERDICT_TEXT, SEVERITY_LABEL };
+
+};
+
+window.Peelback = __req("analyze");
+window.PeelbackReport = __req('report');
+})();
+</script>
+
+<script>
+(function () {
+  'use strict';
+  var drop = document.getElementById('drop');
+  var input = document.getElementById('file');
+  var out = document.getElementById('out');
+  var lastReport = null;
+  var lastName = '';
+
+  var VERDICT = {
+    'do-not-send': { cls: 'v-crit',  badge: 'DO NOT SEND' },
+    review:        { cls: 'v-high',  badge: 'NEEDS REVIEW' },
+    minor:         { cls: 'v-med',   badge: 'MINOR' },
+    clean:         { cls: 'v-clean', badge: 'CLEAN' }
+  };
+
+  // Every check the engine can emit, so the report can show what was verified rather
+  // than leaving the user to infer safety from silence.
+  var CHECKS = [
+    ['covered-text',           'Text hidden under filled shapes'],
+    ['prior-revision-content', 'Content from earlier saved revisions'],
+    ['prior-revisions',        'Incremental revision history'],
+    ['invisible-text',         'Invisible rendering mode'],
+    ['low-contrast-text',      'Near-white text on a light page'],
+    ['unapplied-redaction',    'Redaction marks never applied'],
+    ['off-canvas-content',     'Content cropped out of view'],
+    ['off-page-text',          'Text outside the page boundary'],
+    ['embedded-thumbnails',    'Stored page thumbnails'],
+    ['metadata-filepath',      'Local file paths in metadata'],
+    ['metadata',               'Document metadata'],
+    ['attachments',            'Embedded file attachments'],
+    ['annotations',            'Comments and annotations'],
+    ['form-fields',            'Filled form field values'],
+    ['optional-content',       'Hidden optional-content layers'],
+    ['active-content',         'JavaScript and automatic actions'],
+    ['outline',                'Bookmark titles'],
+    ['external-links',         'External link targets']
+  ];
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmt(n) { return Number(n).toLocaleString(); }
+
+  function render(report) {
+    if (!report.ok) {
+      out.innerHTML =
+        '<div class="verdict v-err"><span class="v-badge">NOT ANALYSED</span>' +
+        '<div class="v-body"><div class="v-head">' + esc(report.error || 'Unknown error') +
+        '</div>' + (report.filename ? '<div class="v-file">' + esc(report.filename) + '</div>' : '') +
+        '</div></div>';
+      return;
+    }
+
+    var v = VERDICT[report.summary.verdict] || VERDICT.minor;
+    var c = report.summary.counts;
+    var html = '';
+
+    html += '<div class="verdict ' + v.cls + '">' +
+      '<span class="v-badge">' + v.badge + '</span><div class="v-body">' +
+      '<div class="v-head">' + esc(report.summary.headline) + '</div>' +
+      '<div class="v-file">' + esc(report.filename || 'document.pdf') +
+      ' &middot; ' + fmt(report.bytes) + ' bytes</div></div></div>';
+
+    html += '<div class="stats">' +
+      stat('Critical', c.critical || 0) + stat('High', c.high || 0) +
+      stat('Medium', c.medium || 0) +
+      stat('Pages', report.stats.pages) +
+      stat('Revisions', report.stats.revisions) +
+      stat('Scan time', report.stats.elapsedMs + ' ms') + '</div>';
+
+    var real = report.findings.filter(function (f) { return f.severity !== 'info'; });
+    if (real.length) {
+      html += '<div class="sec-title">Findings</div>';
+      report.findings.forEach(function (f) { html += finding(f); });
+    } else {
+      html += '<div class="sec-title">Findings</div>' +
+        '<div class="finding s-info"><div class="f-top"><span class="sev">none</span>' +
+        '<span class="f-title">Nothing recoverable was found</span></div>' +
+        '<div class="f-detail">Every check below ran and came back clean. That is a good sign, ' +
+        'but it is not a guarantee &mdash; see the limitations at the bottom of this page.</div></div>';
+      report.findings.forEach(function (f) { html += finding(f); });
+    }
+
+    html += '<div class="sec-title">Checks performed</div><div class="checks">';
+    CHECKS.forEach(function (row) {
+      var hits = report.findings.filter(function (f) { return f.id === row[0]; });
+      var flagged = hits.length > 0;
+      var note = flagged
+        ? hits.reduce(function (n, f) { return n + (f.count || 1); }, 0) + ' found'
+        : 'clear';
+      html += '<div class="chk ' + (flagged ? 'flag' : 'pass') + '">' +
+        '<span class="ic" aria-hidden="true">' + (flagged ? '!' : '✓') + '</span>' +
+        '<span class="nm">' + esc(row[1]) + '</span>' +
+        '<span class="note">' + note + '</span></div>';
+    });
+    html += '</div>';
+
+    if (report.warnings && report.warnings.length) {
+      html += '<div class="warnings"><b>Notes on this scan</b><ul>';
+      report.warnings.slice(0, 8).forEach(function (w) { html += '<li>' + esc(w) + '</li>'; });
+      html += '</ul></div>';
+    }
+
+    html += '<div class="actions">' +
+      '<button class="btn primary" id="again">Scan another file</button>' +
+      '<button class="btn" id="dl">Download JSON report</button>' +
+      '<button class="btn" id="pr">Print / save as PDF</button></div>';
+
+    out.innerHTML = html;
+
+    document.getElementById('again').onclick = function () {
+      out.innerHTML = ''; input.value = ''; drop.focus();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    document.getElementById('dl').onclick = function () {
+      var blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (lastName || 'report').replace(/\.pdf$/i, '') + '.peelback.json';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    };
+    document.getElementById('pr').onclick = function () { window.print(); };
+
+    Array.prototype.forEach.call(out.querySelectorAll('.ev-copy'), function (btn) {
+      btn.onclick = function () {
+        var body = btn.closest('.evidence').querySelector('.ev-body');
+        var text = body.innerText;
+        var done = function () {
+          var old = btn.textContent; btn.textContent = 'copied';
+          setTimeout(function () { btn.textContent = old; }, 1400);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () {});
+        } else {
+          var ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); done(); } catch (e) {}
+          document.body.removeChild(ta);
+        }
+      };
+    });
+  }
+
+  function stat(k, v) {
+    return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div></div>';
+  }
+
+  function finding(f) {
+    var h = '<div class="finding s-' + f.severity + '"><div class="f-top">' +
+      '<span class="sev">' + esc(f.severity) + '</span>' +
+      '<span class="f-title">' + esc(f.title) + '</span>' +
+      (f.page ? '<span class="f-where">page ' + f.page + '</span>' : '') + '</div>' +
+      '<div class="f-detail">' + esc(f.detail) + '</div>';
+
+    if (f.evidence && f.evidence.length) {
+      var label = f.id === 'prior-revision-content' ? 'recovered from earlier revisions'
+        : (f.id === 'covered-text' || f.id === 'invisible-text' || f.id === 'low-contrast-text'
+            || f.id === 'off-page-text' || f.id === 'off-canvas-content')
+          ? 'recovered text' : 'details';
+      h += '<div class="evidence"><div class="ev-head"><span>' + label +
+        ' &middot; ' + f.evidence.length + ' item' + (f.evidence.length === 1 ? '' : 's') +
+        '</span><button class="ev-copy" type="button">copy</button></div><div class="ev-body">';
+      f.evidence.forEach(function (e) {
+        var s = String(e);
+        h += /^\s*—/.test(s)
+          ? '<span class="rev">' + esc(s) + '</span>'
+          : esc(s) + '\n';
+      });
+      if (f.truncatedEvidence) {
+        h += '<span class="more">… more items omitted; download the JSON report for the full list</span>';
+      }
+      h += '</div></div>';
+    }
+    if (f.remedy) h += '<div class="f-remedy"><b>What to do:</b> ' + esc(f.remedy) + '</div>';
+    return h + '</div>';
+  }
+
+  function handle(file) {
+    if (!file) return;
+    lastName = file.name;
+    drop.classList.add('busy');
+    out.innerHTML = '<div class="verdict v-med"><span class="v-badge">SCANNING</span>' +
+      '<div class="v-body"><div class="v-head">Reading ' + esc(file.name) + '…</div></div></div>';
+
+    var reader = new FileReader();
+    reader.onerror = function () {
+      drop.classList.remove('busy');
+      render({ ok: false, error: 'The file could not be read from disk.', filename: file.name });
+    };
+    reader.onload = function () {
+      // Yield once so the scanning state actually paints before a large parse blocks.
+      setTimeout(function () {
+        var report;
+        try {
+          report = window.Peelback.analyze(new Uint8Array(reader.result), { filename: file.name });
+        } catch (err) {
+          report = {
+            ok: false, filename: file.name,
+            error: 'Peelback hit an internal error on this file: ' + (err && err.message ? err.message : err) +
+                   '. That is a bug — please report it with a description of how the PDF was produced.'
+          };
+        }
+        lastReport = report;
+        drop.classList.remove('busy');
+        render(report);
+      }, 20);
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  drop.addEventListener('click', function () { input.click(); });
+  drop.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+  });
+  input.addEventListener('change', function () { handle(input.files[0]); });
+
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
+  });
+  drop.addEventListener('drop', function (e) {
+    e.preventDefault();
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    handle(f);
+  });
+  // Dropping anywhere else should not make the browser navigate away from the page.
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('drop', function (e) { e.preventDefault(); });
+})();
+</script>
+</body>
+</html>
